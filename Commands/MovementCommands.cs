@@ -71,7 +71,7 @@
 
             Character.CurrentRoom = nextRoom;
             Character.CurrentRoomId = nextRoom.Id;
-            Myria.Lib.Core.Systems.Dungeons.LocalDungeonRuns.NoteLocation(nextRoom);
+            Myria.Lib.Core.Systems.Dungeons.LocalDungeonRuns.NoteLocation(nextRoom, Character.Level);
             Console.WriteLine(Localization.T("console.move.moved", direction));
             Character.CurrentRoom.Describe();
         }

@@ -20,7 +20,7 @@
 
             // v0.3 dungeons: offline, a dungeon room fights the local run's pack, one at a time.
             Myria.Lib.Core.Systems.CombatEncounter? encounter = null;
-            var run = Myria.Lib.Core.Systems.Dungeons.LocalDungeonRuns.For(Character.CurrentRoom);
+            var run = Myria.Lib.Core.Systems.Dungeons.LocalDungeonRuns.For(Character.CurrentRoom, Character.Level);
             Monster monster;
             if (run is not null)
             {
