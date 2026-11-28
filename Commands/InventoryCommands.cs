@@ -47,9 +47,14 @@
                 Console.WriteLine(Localization.T("console.inventory.cannot_equip"));
                 return;
             }
-            if (!equipment.IsUsableBy(Character))
+            if (!equipment.FitsClass(Character))
             {
                 Console.WriteLine(Localization.T("console.inventory.class_cannot_equip"));
+                return;
+            }
+            if (!equipment.MeetsLevel(Character))
+            {
+                Console.WriteLine(Localization.T("console.inventory.level_cannot_equip", equipment.RequiredLevel));
                 return;
             }
 
@@ -155,6 +160,8 @@
 
                 if (eq.AllowedClasses.Any())
                     Console.WriteLine(Localization.T("console.inventory.usable_by", string.Join(", ", eq.AllowedClasses)));
+                if (eq.RequiredLevel > 0)
+                    Console.WriteLine(Localization.T("console.inventory.required_level", eq.RequiredLevel));
             }
         }
 

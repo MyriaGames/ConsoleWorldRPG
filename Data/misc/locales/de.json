@@ -339,6 +339,8 @@
   "console.inventory.cannot_equip": "Das kannst du nicht ausrüsten.",
   "console.inventory.cannot_use": "{0} kann nicht benutzt werden.",
   "console.inventory.class_cannot_equip": "Deine Klasse kann dieses Item nicht ausrüsten.",
+  "console.inventory.level_cannot_equip": "Du brauchst Level {0}, um dieses Item auszurüsten.",
+  "console.inventory.required_level": "Benötigt Level {0}",
   "console.inventory.dont_have": "Du hast kein '{0}' in deinem Inventar.",
   "console.inventory.equip_failed": "Konnte Item nicht ausrüsten.",
   "console.inventory.item_description": "Beschreibung: {0}",

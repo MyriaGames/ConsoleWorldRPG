@@ -350,6 +350,8 @@
   "console.inventory.cannot_equip": "You can't equip that.",
   "console.inventory.cannot_use": "{0} can't be used.",
   "console.inventory.class_cannot_equip": "Your class can't equip that item.",
+  "console.inventory.level_cannot_equip": "You need level {0} to equip that item.",
+  "console.inventory.required_level": "Requires level {0}",
   "console.inventory.dont_have": "You don't have a '{0}' in your inventory.",
   "console.inventory.equip_failed": "Could not equip item.",
   "console.inventory.item_description": "Description: {0}",
