@@ -1099,9 +1099,7 @@ namespace Myria.ConsoleApp.Services
                     StatUnusedPoints        = Character.Stats.UnusedPoints,
                     StatBaseHealth          = Character.Stats.BaseHealth,
                     StatBaseMana            = Character.Stats.BaseMana,
-                    WeaponItemId            = Character.WeaponSlot?.Id,
-                    ArmorItemId             = Character.ArmorSlot?.Id,
-                    AccessoryItemId         = Character.AccessorySlot?.Id,
+                    Equipment               = Myria.Lib.Core.Models.Dto.EquippedSnapshot.Of(Character).Pieces,
                     MoneyBronze             = Character.Money.Balance.BronzeTotal,
                     MoneyCapacity           = Character.Money.Capacity,
                     InventoryPages          = Character.Inventory.Pages,
@@ -1269,12 +1267,7 @@ namespace Myria.ConsoleApp.Services
                 }
 
                 // ── Equipment ─────────────────────────────────────────────────────
-                if (!string.IsNullOrEmpty(dto.WeaponItemId))
-                    Character.WeaponSlot = ItemFactory.CreateItem(dto.WeaponItemId, 1, dto.WeaponUpgradeLevel, dto.WeaponCraftQuality) as Myria.Lib.Core.Entities.Items.EquipmentItem;
-                if (!string.IsNullOrEmpty(dto.ArmorItemId))
-                    Character.ArmorSlot = ItemFactory.CreateItem(dto.ArmorItemId, 1, dto.ArmorUpgradeLevel, dto.ArmorCraftQuality) as Myria.Lib.Core.Entities.Items.EquipmentItem;
-                if (!string.IsNullOrEmpty(dto.AccessoryItemId))
-                    Character.AccessorySlot = ItemFactory.CreateItem(dto.AccessoryItemId, 1, dto.AccessoryUpgradeLevel, dto.AccessoryCraftQuality) as Myria.Lib.Core.Entities.Items.EquipmentItem;
+                Character.ApplySyncedEquipment(new Myria.Lib.Core.Models.Dto.EquippedSnapshot(dto.Equipment ?? new()));
 
                 // ── Active Quests ─────────────────────────────────────────────────
                 // Generated (dynamic) quests aren't in quests.json - register the definitions the
@@ -1532,15 +1525,7 @@ namespace Myria.ConsoleApp.Services
             public int      StatUnusedPoints        { get; set; }
             public int      StatBaseHealth          { get; set; }
             public int      StatBaseMana            { get; set; }
-            public string?  WeaponItemId            { get; set; }
-            public string?  ArmorItemId             { get; set; }
-            public string?  AccessoryItemId         { get; set; }
-            public int      WeaponUpgradeLevel      { get; set; }
-            public float    WeaponCraftQuality      { get; set; } = 1f;
-            public int      ArmorUpgradeLevel       { get; set; }
-            public float    ArmorCraftQuality       { get; set; } = 1f;
-            public int      AccessoryUpgradeLevel   { get; set; }
-            public float    AccessoryCraftQuality   { get; set; } = 1f;
+            public List<Myria.Lib.Core.Models.Dto.EquippedPiece>? Equipment { get; set; }
             public long     MoneyBronze             { get; set; }
             public long     MoneyCapacity           { get; set; }
             public int      InventoryPages          { get; set; }

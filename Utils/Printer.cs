@@ -220,16 +220,26 @@ namespace Myria.ConsoleApp.Utils
             Console.WriteLine(Localization.T("console.status.crit_block", Character.CritChance, Character.BlockChance));
             Console.ResetColor();
 
+            // v0.3 revamp: every slot (weapons, armor pieces, six rings, amulet, tools)
             Console.WriteLine(Localization.T("console.status.equipped_header"));
-            Console.Write(Localization.T("console.status.equip_weapon"));
-            if (Character.WeaponSlot == null) Console.Write(Localization.T("console.common.none")); else PrintColoredItemName(Character.WeaponSlot);
-            Console.WriteLine();
-            Console.Write(Localization.T("console.status.equip_armor"));
-            if (Character.ArmorSlot == null) Console.Write(Localization.T("console.common.none")); else PrintColoredItemName(Character.ArmorSlot);
-            Console.WriteLine();
-            Console.Write(Localization.T("console.status.equip_accessory"));
-            if (Character.AccessorySlot == null) Console.Write(Localization.T("console.common.none")); else PrintColoredItemName(Character.AccessorySlot);
-            Console.WriteLine();
+            foreach (var slot in Myria.Lib.Core.Systems.Enums.EquipmentType.AllSlots)
+            {
+                Console.Write("  " + SlotLabel(slot).PadRight(12));
+                var piece = Character.InSlot(slot);
+                if (piece == null) Console.Write(Localization.T("console.common.none")); else PrintColoredItemName(piece);
+                Console.WriteLine();
+            }
+        }
+
+        /// <summary>The display name of a slot key (Ring3 -> "Ring 3", Tool:Ore -> "Pickaxe").</summary>
+        public static string SlotLabel(string slot)
+        {
+            string type = Myria.Lib.Core.Systems.Enums.EquipmentType.ItemTypeOfSlot(slot);
+            if (type == Myria.Lib.Core.Systems.Enums.EquipmentType.Ring)
+                return Localization.T("console.slot.ring") + " " + slot[type.Length..];
+            if (type == Myria.Lib.Core.Systems.Enums.EquipmentType.Tool)
+                return Localization.T("console.slot.tool." + slot[(slot.IndexOf(':') + 1)..].ToLowerInvariant());
+            return Localization.T("console.slot." + type.ToLowerInvariant());
         }
 
         public static void ShowCharacter(Character Character)

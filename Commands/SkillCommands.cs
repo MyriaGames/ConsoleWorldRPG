@@ -35,7 +35,9 @@
 
                 Console.WriteLine(Localization.T("console.skill.detail_header", baseSkill.Name, progress.Level));
                 Console.WriteLine(Localization.T("console.skill.detail_stats",
-                    progress.UsageCount, progress.UnspentPoints, effective.ManaCost, effective.ScalingFactor));
+                    progress.UsageCount, progress.UnspentPoints, effective.ManaCost,
+                    effective.IsHealing ? Localization.T("console.skill.power_heal", effective.Heal.ToString("0"))
+                                        : Localization.T("console.skill.power_damage", effective.Damage.ToString("0"), effective.StatToScaleFrom)));
 
                 Console.WriteLine(Localization.T("console.skill.upgrades_header"));
                 if (options.Count == 0)
@@ -46,8 +48,8 @@
                 string respecCost = new Money(SkillLevelingService.RespecCostBronze).ToString();
                 if (effective.LastingBuff is { } lb)
                     Console.WriteLine(Localization.T("console.skill.lasting_hint",
-                        (lb.HpPercent * effective.ScalingFactor * 100).ToString("0.#"),
-                        (lb.MpPercent * effective.ScalingFactor * 100).ToString("0.#"), lb.DurationMinutes));
+                        (lb.HpPercent * 100).ToString("0.#"),
+                        (lb.MpPercent * 100).ToString("0.#"), lb.DurationMinutes));
                 Console.WriteLine(Localization.T("console.skill.detail_commands_hint", respecCost));
                 Console.Write("> ");
                 string line = Console.ReadLine()?.Trim().ToLower() ?? "";

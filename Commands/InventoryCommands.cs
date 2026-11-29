@@ -72,39 +72,43 @@
             Character.Inventory.RemoveItem(equipment);
         }
 
+        /// <summary>The slot key a typed slot name means (v0.3 revamp: weapon, offhand, helmet, chest,
+        /// gloves, pants, boots, ring1-ring6, amulet, pickaxe/axe/sickle), or null.</summary>
+        public static string? SlotKeyFor(string slot) => slot.Replace(" ", "") switch
+        {
+            "weapon" or "mainhand" or "primary"    => EquipmentType.Weapon,
+            "offhand" or "secondary" or "shield"   => EquipmentType.OffHand,
+            "helmet" or "helm" or "head"           => EquipmentType.Helmet,
+            "chest" or "armor" or "body"           => EquipmentType.Armor,
+            "gloves" or "hands"                    => EquipmentType.Gloves,
+            "pants" or "legs"                      => EquipmentType.Pants,
+            "boots" or "feet"                      => EquipmentType.Boots,
+            "amulet" or "accessory" or "neck"      => EquipmentType.Accessory,
+            "ring"                                 => EquipmentType.RingSlot(1),
+            var r when r.StartsWith("ring") && int.TryParse(r[4..], out int i) && i >= 1 && i <= EquipmentType.RingSlots => EquipmentType.RingSlot(i),
+            "pickaxe" or "ore"                     => EquipmentType.ToolSlot(GatheringType.Ore),
+            "axe" or "tree"                        => EquipmentType.ToolSlot(GatheringType.Tree),
+            "sickle" or "herb"                     => EquipmentType.ToolSlot(GatheringType.Herb),
+            _                                      => null,
+        };
+
         private static void Unequip(Character Character, string slot)
         {
-            EquipmentItem? item = slot switch
-            {
-                "weapon"    => Character.WeaponSlot,
-                "armor"     => Character.ArmorSlot,
-                "accessory" => Character.AccessorySlot,
-                _           => null
-            };
+            string? key = SlotKeyFor(slot);
+            EquipmentItem? item = key is null ? null : Character.InSlot(key);
 
-            if (item == null) { Printer.PrintError(Localization.T("console.inventory.no_item_in_slot", slot)); return; }
+            if (item == null || key == null) { Printer.PrintError(Localization.T("console.inventory.no_item_in_slot", slot)); return; }
 
             if (ConsoleHubClient.IsConnected)
             {
-                string slotType = slot switch { "weapon" => "Weapon", "armor" => "Armor", "accessory" => "Accessory", _ => slot };
-                bool ok = ConsoleHubClient.UnequipItemAsync(slotType).GetAwaiter().GetResult();
+                bool ok = ConsoleHubClient.UnequipItemAsync(key).GetAwaiter().GetResult();
                 if (!ok) { Printer.PrintError(Localization.T("console.inventory.unequip_failed")); return; }
             }
 
-            if (Character.Inventory.AddItem(item, Character))
-            {
-                switch (slot)
-                {
-                    case "weapon":    Character.WeaponSlot    = null; break;
-                    case "armor":     Character.ArmorSlot     = null; break;
-                    case "accessory": Character.AccessorySlot = null; break;
-                }
+            if (Character.Inventory.UnequipSlot(key, Character))
                 Printer.PrintSuccess(Localization.T("console.inventory.unequipped", Localization.T(item.Name)));
-            }
             else
-            {
                 Printer.PrintError(Localization.T("console.inventory.unequip_inventory_full"));
-            }
         }
 
         private static void UseItem(string itemName, Character Character)
@@ -132,9 +136,7 @@
         private static void ShowItem(Character Character, string itemName)
         {
             var item = InventoryUtils.ResolveInventoryItem(itemName, Character)
-                ?? (Character.WeaponSlot?.Name.Equals(itemName, StringComparison.OrdinalIgnoreCase) == true ? Character.WeaponSlot : null)
-                ?? (Character.ArmorSlot?.Name.Equals(itemName, StringComparison.OrdinalIgnoreCase) == true ? Character.ArmorSlot : null)
-                ?? (Character.AccessorySlot?.Name.Equals(itemName, StringComparison.OrdinalIgnoreCase) == true ? Character.AccessorySlot : null);
+                ?? Character.Equipped.Values.FirstOrDefault(e => e?.Name.Equals(itemName, StringComparison.OrdinalIgnoreCase) == true);
 
             if (item == null) { Printer.PrintError(Localization.T("console.inventory.no_item_named", itemName)); return; }
 
@@ -173,9 +175,10 @@
                 "usable"    => items.Where(i => i is ConsumableItem),
                 "equip"     => items.Where(i => i is EquipmentItem),
                 "material"  => items.Where(i => i is MaterialItem),
-                "weapon"    => items.OfType<EquipmentItem>().Where(e => e.SlotType == EquipmentType.Weapon),
-                "armor"     => items.OfType<EquipmentItem>().Where(e => e.SlotType == EquipmentType.Armor),
-                "accessory" => items.OfType<EquipmentItem>().Where(e => e.SlotType == EquipmentType.Accessory),
+                "weapon"    => items.OfType<EquipmentItem>().Where(e => e.SlotType == EquipmentType.Weapon || e.SlotType == EquipmentType.OffHand),
+                "armor"     => items.OfType<EquipmentItem>().Where(e => e.SlotType is EquipmentType.Helmet or EquipmentType.Armor or EquipmentType.Gloves or EquipmentType.Pants or EquipmentType.Boots),
+                "accessory" => items.OfType<EquipmentItem>().Where(e => e.SlotType == EquipmentType.Accessory || e.SlotType == EquipmentType.Ring),
+                "tool"      => items.OfType<EquipmentItem>().Where(e => e.SlotType == EquipmentType.Tool),
                 _           => items.Where(i => i.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
             };
 

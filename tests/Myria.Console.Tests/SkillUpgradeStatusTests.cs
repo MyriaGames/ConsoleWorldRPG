@@ -35,7 +35,7 @@ public class SkillUpgradeStatusTests
     [Fact]
     public void UncappedNumericUpgrade_ShowsRepeatable()
     {
-        var option = new SkillUpgradeOption { Id = "s_power", ScalingFactorDelta = 0.2f };
+        var option = new SkillUpgradeOption { Id = "s_power", PowerPercent = 0.05f };
         Assert.Equal("bought 3x, repeatable", SkillCommands.UpgradeStatus(Progress(4, "s_power", "s_power", "s_power"), option));
     }
 
