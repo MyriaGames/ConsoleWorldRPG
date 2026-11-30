@@ -677,7 +677,7 @@
   "console.quests.progress": "Fortschritt:",
   "console.quests.rewards": "Belohnungen:",
   "console.quests.return_to": "Abgabe bei: {0}",
-  "console.quests.abandon_online": "Quests können online noch nicht abgebrochen werden.",
+  "console.quests.abandon_failed": "Der Server konnte die Quest nicht abbrechen.",
   "console.quests.abandoned": "Quest abgebrochen: {0}",
   "console.help.desc.quests": "Dein Questbuch; 'quest <n>' für Details",
   "console.craft.not_here": "Dein aktiver Beruf kann nicht unterwegs herstellen - geh zu seinem Meister (z. B. dem Schmied). Berufe wie der Kräuterkundige können es: beginne einen beim Berufsmeister.",
@@ -695,5 +695,6 @@
   "console.common.offline_only": "Nur offline (Einzelspieler) möglich.",
   "console.help.desc.debug_give": "Einen Gegenstand in die Tasche legen (nur offline)",
   "console.inventory.level_cannot_use": "Dafür brauchst du Stufe {0}.",
-  "console.combat.desynced": "Laut Server bist du in keinem Kampf (mehr)."
+  "console.combat.desynced": "Laut Server bist du in keinem Kampf (mehr).",
+  "console.inventory.equip_inventory_full": "In deiner Tasche ist kein Platz für die abgelegten Teile - nichts wurde geändert."
 }

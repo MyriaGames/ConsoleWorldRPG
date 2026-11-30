@@ -82,19 +82,28 @@
                 var result = ConsoleHubClient.EquipItemAsync(equipment, slotKey).GetAwaiter().GetResult();
                 if (result == null || !result.Success)
                 {
-                    Printer.PrintError(result?.Reason ?? Localization.T("console.inventory.equip_failed"));
+                    Printer.PrintError(EquipFailure(result?.Reason));
                     return;
                 }
             }
             // Lib's swap puts the previous piece (and an off-hand a two-hander pushes out) back in the bag.
             else if (!Character.Inventory.SwapEquipment(equipment, Character, slotKey, out var reason))
             {
-                Printer.PrintError(reason ?? Localization.T("console.inventory.equip_failed"));
+                Printer.PrintError(EquipFailure(reason));
                 return;
             }
 
             Printer.PrintSuccess(Localization.T("console.inventory.equipped", Localization.T(equipment.Name)));
         }
+
+        /// <summary>Why an equip was refused, for the player: Lib/realm reason codes are localized,
+        /// older plain-text reasons are shown as they are.</summary>
+        private static string EquipFailure(string? reason) => reason switch
+        {
+            null             => Localization.T("console.inventory.equip_failed"),
+            "inventory_full" => Localization.T("console.inventory.equip_inventory_full"),
+            _                => reason
+        };
 
         /// <summary>The slot key a typed slot name means (v0.3 revamp: weapon, offhand, helmet, chest,
         /// gloves, pants, boots, ring1-ring6, amulet, pickaxe/axe/sickle), or null.</summary>

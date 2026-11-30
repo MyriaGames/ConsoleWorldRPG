@@ -684,7 +684,7 @@
   "console.quests.progress": "Progress:",
   "console.quests.rewards": "Rewards:",
   "console.quests.return_to": "Hand in to: {0}",
-  "console.quests.abandon_online": "Quests can't be abandoned online yet.",
+  "console.quests.abandon_failed": "The server couldn't drop that quest.",
   "console.quests.abandoned": "Quest abandoned: {0}",
   "console.help.desc.quests": "Your quest log; 'quest <n>' for details",
   "console.craft.not_here": "Your active job can't craft on the go - visit its master (e.g. the smith). Jobs like the Herbalist can: start one with its job master.",
@@ -702,5 +702,6 @@
   "console.common.offline_only": "Only possible offline (singleplayer).",
   "console.help.desc.debug_give": "Put an item into your bag (offline only)",
   "console.inventory.level_cannot_use": "You need level {0} to use this.",
-  "console.combat.desynced": "The server says you are not in a fight (any more)."
+  "console.combat.desynced": "The server says you are not in a fight (any more).",
+  "console.inventory.equip_inventory_full": "Your bag has no room for the pieces you'd take off - nothing was changed."
 }

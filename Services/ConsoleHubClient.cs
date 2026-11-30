@@ -178,7 +178,6 @@ namespace Myria.ConsoleApp.Services
         public static event Action<string, bool>?           GuildMemberLeft;     // name, wasKicked
         public static event Action<string, string>?         GuildRankChanged;    // name, newRank
         public static event Action<string, string>?         GuildLeaderChanged;  // oldLeader, newLeader
-        public static event Action<string>?                 GuildRookieAdded;
         public static event Action?                         GuildDisbanded;
         public static event Action?                         GuildLeft;
         public static event Action?                         GuildKicked;
@@ -487,9 +486,6 @@ namespace Myria.ConsoleApp.Services
 
             _connection.On<string, string>("GuildLeaderChanged", (o, nu) =>
                 GuildLeaderChanged?.Invoke(o, nu));
-
-            _connection.On<string>("GuildRookieAdded", n =>
-                GuildRookieAdded?.Invoke(n));
 
             _connection.On("GuildDisbanded", () =>
                 GuildDisbanded?.Invoke());
@@ -954,11 +950,30 @@ namespace Myria.ConsoleApp.Services
             return null;
         }
 
-        public static async Task<NpcSellResult?> SellItemToNpcAsync(string itemId, int quantity)
+        /// <summary>Drops an active quest on the realm (a dynamic one releases its grant). The caller
+        /// removes its local copy on true - the questProgress push only updates counters.</summary>
+        public static async Task<bool> AbandonQuestAsync(string questId)
         {
             if (IsConnected)
-                try { return await WithPush(_connection!.InvokeAsync<NpcSellResult>("SellItemToNpc", itemId, quantity), r => r?.Success == true); } catch { }
-            return null;
+                try { return await WithPush(_connection!.InvokeAsync<bool>("AbandonQuest", questId), r => r); } catch { }
+            return false;
+        }
+
+        /// <summary>Sells exactly this item to the NPC: equipment by id + upgrade state
+        /// (SellItemToNpcInstance - by id alone the realm sold the first piece with that id, maybe
+        /// the +10), anything else by id.</summary>
+        public static async Task<NpcSellResult?> SellItemToNpcAsync(Item item, int quantity)
+        {
+            if (!IsConnected) return null;
+            var (level, quality) = UpgradeStateOf(item);
+            try
+            {
+                var call = item is EquipmentItem
+                    ? _connection!.InvokeAsync<NpcSellResult>("SellItemToNpcInstance", item.Id, quantity, level, quality)
+                    : _connection!.InvokeAsync<NpcSellResult>("SellItemToNpc", item.Id, quantity);
+                return await WithPush(call, r => r?.Success == true);
+            }
+            catch { return null; }
         }
 
         // ── Stats / equipment / skills ──────────────────────────────────────────

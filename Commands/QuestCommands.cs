@@ -9,7 +9,7 @@ namespace Myria.ConsoleApp.Commands
     /// <list type="bullet">
     /// <item><c>quests</c> - active quests, numbered, with progress</item>
     /// <item><c>quest &lt;n&gt;</c> - one quest: description, objectives, rewards, where to hand it in</item>
-    /// <item><c>quest abandon &lt;n&gt;</c> - offline only: the realm has no way to drop a quest yet</item>
+    /// <item><c>quest abandon &lt;n&gt;</c> - drops an active quest (online through the realm)</item>
     /// </list>
     /// </summary>
     public static class QuestCommands
@@ -93,14 +93,21 @@ namespace Myria.ConsoleApp.Commands
 
         private static void Abandon(Character character, string number)
         {
+            if (Pick(character, number) is not { } q) return;
             if (ConsoleHubClient.IsConnected)
             {
-                // GameHub has no AbandonQuest: dropping it here only would bring it back on the next
-                // login (Wpf has that bug - reported as CON-003).
-                Printer.PrintError(Localization.T("console.quests.abandon_online"));
+                // The realm drops it first (and releases a dynamic quest's grant) - dropping it only
+                // locally brought it back on the next login. Its questProgress push only updates the
+                // counters of quests still held, so the local copy goes once the realm said yes (as Wpf).
+                if (!ConsoleHubClient.AbandonQuestAsync(q.Id).GetAwaiter().GetResult())
+                {
+                    Printer.PrintError(Localization.T("console.quests.abandon_failed"));
+                    return;
+                }
+                character.ActiveQuests.Remove(q);
+                Printer.PrintSuccess(Localization.T("console.quests.abandoned", QuestText.Name(q)));
                 return;
             }
-            if (Pick(character, number) is not { } q) return;
             character.ActiveQuests.Remove(q);
             if (q.IsDynamic) QuestManager.UnregisterDynamic(q.Id);
             Printer.PrintSuccess(Localization.T("console.quests.abandoned", QuestText.Name(q)));

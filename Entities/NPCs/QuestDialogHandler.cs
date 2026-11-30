@@ -12,20 +12,12 @@ namespace Myria.ConsoleApp.Entities.NPCs
 
         public static void OfferQuestReturns(Character Character, Npc npc)
         {
-            // Filter: quests where ReturnNpcIdResolved matches the current NPC.
-            // Currently falls back to all completed quests since GiverNpcId is not
-            // set in quests.json yet. Once quest data is updated, switch to
-            // QuestManager.GetReturnableForNpc(Character, npc.Id).
             // Online the server keeps the counters (combat runs there) - fetch them first.
             if (ConsoleHubClient.IsConnected) ConsoleHubClient.SyncQuestProgress(Character);
-            else QuestManager.UpdateItemProgress(Character);
 
-            // Generated quests are strict about where they go: a supply request back to that NPC in
-            // that city, a bounty to any guild house.
-            var dynamicHere = QuestManager.GetReturnableForNpc(Character, npc.Id).Where(q => q.IsDynamic).ToHashSet();
-            var returnable = Character.ActiveQuests
-                .Where(q => q.Status == QuestStatus.Completed && (!q.IsDynamic || dynamicHere.Contains(q)))
-                .ToList();
+            // Only what this NPC takes back (its return NPC, and room for generated quests), as Wpf's
+            // dialog. Every NPC used to offer every finished quest - from when quests had no NPC ids.
+            var returnable = QuestManager.GetReturnableForNpc(Character, npc.Id);
 
             if (returnable.Count == 0) return;
 
@@ -111,11 +103,11 @@ namespace Myria.ConsoleApp.Entities.NPCs
 
         public static void OfferQuestAcceptance(Character Character, Npc npc)
         {
-            // When GiverNpcId is set in quests.json, switch to:
-            // var available = QuestManager.GetAcceptableForNpc(Character, npc.Id);
+            // Only this NPC's quests (GiverNpcId), as Wpf's dialog - every NPC used to offer every
+            // quest, spoken by the wrong NPC (and the realm refuses one whose giver isn't in the room).
             // CurrentPartyMembers is the full party list (includes self); 0 means solo.
             int partySize = Math.Max(1, ConsoleHubClient.CurrentPartyMembers.Count);
-            var available = QuestManager.GetAvailableForCharacter(Character, partySize)
+            var available = QuestManager.GetAcceptableForNpc(Character, npc.Id, partySize)
                 .Where(q => !Character.ActiveQuests.Any(a => a.Id == q.Id))
                 .ToList();
 

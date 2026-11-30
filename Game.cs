@@ -176,12 +176,6 @@ namespace Myria.ConsoleApp
                 Console.WriteLine($"\n  ** {newLeader} is now the guild leader (was {oldLeader}).");
                 Console.ResetColor();
             };
-            ConsoleHubClient.GuildRookieAdded += name =>
-            {
-                Console.ForegroundColor = ConsoleColor.Green;
-                Console.WriteLine($"\n  ** {name} was hired as a rookie.");
-                Console.ResetColor();
-            };
             ConsoleHubClient.GuildDisbanded += () =>
             {
                 Console.ForegroundColor = ConsoleColor.DarkGray;

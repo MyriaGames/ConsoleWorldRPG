@@ -71,12 +71,13 @@ namespace Myria.ConsoleApp.Entities.NPCs
 
                 if (ConsoleHubClient.IsConnected)
                 {
-                    var serverResult = ConsoleHubClient.SellItemToNpcAsync(item.Id, amount).GetAwaiter().GetResult();
+                    var serverResult = ConsoleHubClient.SellItemToNpcAsync(item, amount).GetAwaiter().GetResult();
                     if (serverResult == null || !serverResult.Success)
                     {
                         Printer.PrintError(serverResult?.Reason switch
                         {
                             "money_full" => Localization.T("npc.action.sell.moneyFull"),
+                            "not_owned"  => Localization.T("console.npc.dont_have", Localization.T(item.Name)),
                             null         => Localization.T("console.npc.sell_failed"),
                             var other    => other,
                         });
