@@ -135,6 +135,7 @@ namespace Myria.ConsoleApp.Utils
             HelpLine("slots",                             "console.help.desc.slots");
             HelpLine("inventory",                         "console.help.desc.inventory");
             HelpLine("quests / quest <n>",                "console.help.desc.quests");
+            HelpLine("quests available",                  "console.help.desc.quests_available");
             HelpLine("go to <npc name>",                  "console.help.desc.go_to");
             HelpLine("equip <item> [to <slot>]",          "console.help.desc.equip_slot");
             HelpLine("use <item>",                        "console.help.desc.use");

@@ -679,7 +679,7 @@
   "console.quests.none": "You have no active quests. NPCs offer them when you 'go to' them.",
   "console.quests.header": "\n== Quests ({0} active, {1} completed) ==",
   "console.quests.ready": "(done - hand it in)",
-  "console.quests.hint": "'quest <n>' shows details.",
+  "console.quests.hint": "'quest <n>' shows details · 'quest return <n>' hands in a repeatable done before · 'quests available' lists what you could take.",
   "console.quests.no_such": "There's no active quest number {0} ('quests' lists them).",
   "console.quests.progress": "Progress:",
   "console.quests.rewards": "Rewards:",
@@ -703,5 +703,15 @@
   "console.help.desc.debug_give": "Put an item into your bag (offline only)",
   "console.inventory.level_cannot_use": "You need level {0} to use this.",
   "console.combat.desynced": "The server says you are not in a fight (any more).",
-  "console.inventory.equip_inventory_full": "Your bag has no room for the pieces you'd take off - nothing was changed."
+  "console.inventory.equip_inventory_full": "Your bag has no room for the pieces you'd take off - nothing was changed.",
+  "console.quests.available_none": "There are no quests you could take right now.",
+  "console.quests.available_header": "\n== Available quests ({0}) ==",
+  "console.quests.take_here": "(repeat - take it here)",
+  "console.quests.from_npc": "- from {0}",
+  "console.quests.available_hint": "'quest take <n>' takes a repeatable you've handed in before; the others come from their NPC.",
+  "console.quests.no_such_available": "There's no available quest number {0} ('quests available' lists them).",
+  "console.quests.take_at_npc": "Take that quest from {0} - only repeatables you've handed in before can be taken here.",
+  "console.quests.not_done": "{0} isn't finished yet.",
+  "console.quests.return_at_npc": "Hand that quest in to {0} - only repeatables you've handed in before can be returned here.",
+  "console.help.desc.quests_available": "Quests you could take; 'quest take/return <n>' for repeatables done before"
 }

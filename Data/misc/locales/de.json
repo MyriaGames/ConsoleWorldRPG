@@ -672,7 +672,7 @@
   "console.quests.none": "Du hast keine aktiven Quests. NPCs bieten sie an, wenn du mit 'go to' zu ihnen gehst.",
   "console.quests.header": "\n== Quests ({0} aktiv, {1} abgeschlossen) ==",
   "console.quests.ready": "(erledigt - abgeben)",
-  "console.quests.hint": "'quest <n>' zeigt Details.",
+  "console.quests.hint": "'quest <n>' zeigt Details · 'quest return <n>' gibt eine schon einmal erledigte wiederholbare Quest ab · 'quests available' zeigt, was du annehmen kannst.",
   "console.quests.no_such": "Es gibt keine aktive Quest Nr. {0} ('quests' listet sie auf).",
   "console.quests.progress": "Fortschritt:",
   "console.quests.rewards": "Belohnungen:",
@@ -696,5 +696,15 @@
   "console.help.desc.debug_give": "Einen Gegenstand in die Tasche legen (nur offline)",
   "console.inventory.level_cannot_use": "Dafür brauchst du Stufe {0}.",
   "console.combat.desynced": "Laut Server bist du in keinem Kampf (mehr).",
-  "console.inventory.equip_inventory_full": "In deiner Tasche ist kein Platz für die abgelegten Teile - nichts wurde geändert."
+  "console.inventory.equip_inventory_full": "In deiner Tasche ist kein Platz für die abgelegten Teile - nichts wurde geändert.",
+  "console.quests.available_none": "Gerade gibt es keine Quest, die du annehmen könntest.",
+  "console.quests.available_header": "\n== Verfügbare Quests ({0}) ==",
+  "console.quests.take_here": "(Wiederholung - hier annehmen)",
+  "console.quests.from_npc": "- bei {0}",
+  "console.quests.available_hint": "'quest take <n>' nimmt eine schon einmal abgegebene wiederholbare Quest an; die anderen gibt es bei ihrem NPC.",
+  "console.quests.no_such_available": "Es gibt keine verfügbare Quest Nummer {0} ('quests available' listet sie).",
+  "console.quests.take_at_npc": "Diese Quest gibt es bei {0} - hier lassen sich nur schon einmal abgegebene wiederholbare Quests annehmen.",
+  "console.quests.not_done": "{0} ist noch nicht erledigt.",
+  "console.quests.return_at_npc": "Gib diese Quest bei {0} ab - hier lassen sich nur schon einmal abgegebene wiederholbare Quests abgeben.",
+  "console.help.desc.quests_available": "Annehmbare Quests; 'quest take/return <n>' für schon erledigte wiederholbare"
 }

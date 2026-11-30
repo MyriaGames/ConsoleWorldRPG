@@ -50,11 +50,22 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 return;
             }
 
+            if (HandIn(Character, quest))
+                Console.WriteLine(Localization.T("console.quest.returned", QuestText.Name(quest)));
+        }
+
+        /// <summary>
+        /// Hands in a finished (non-generated) quest - at its NPC, or from the quest log for a
+        /// repeatable done before. Online the realm decides and pays; offline the rewards are paid
+        /// here. Prints why it was refused and returns false then.
+        /// </summary>
+        internal static bool HandIn(Character Character, Quest quest)
+        {
             // Rewards that don't fit would be lost (the server refuses such a hand-in too).
             if (!quest.CanReceiveRewards(Character))
             {
                 Printer.PrintError(Localization.T("quest.reward.noSpace"));
-                return;
+                return false;
             }
 
             if (ConsoleHubClient.IsConnected)
@@ -66,7 +77,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 if (!ConsoleHubClient.QuestActionAsync(quest.Id, isReturn: true).GetAwaiter().GetResult())
                 {
                     Printer.PrintError(Localization.T("console.quest.return_refused"));
-                    return;
+                    return false;
                 }
             }
             else
@@ -95,8 +106,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 Character.CompletedQuests.Add(quest);
                 Character.ActiveQuests.Remove(quest);
             }
-
-            Console.WriteLine(Localization.T("console.quest.returned", QuestText.Name(quest)));
+            return true;
         }
 
         // ── Quest acceptance ─────────────────────────────────────────────────────
@@ -130,6 +140,19 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 return;
             }
 
+            if (Accept(Character, template) is not { } quest) return;
+
+            Console.WriteLine(quest.IsTalkOnly
+                ? Localization.T("console.quest.accepted_completed", Localization.T(quest.Name))
+                : Localization.T("console.quest.accepted", Localization.T(quest.Name)));
+        }
+
+        /// <summary>
+        /// Takes a quest - from its NPC, or from the quest log for a repeatable done before. Online
+        /// the realm decides first; prints why it was refused and returns null then.
+        /// </summary>
+        internal static Quest? Accept(Character Character, Quest template)
+        {
             Quest quest;
             if (ConsoleHubClient.IsConnected)
             {
@@ -138,7 +161,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 if (!ConsoleHubClient.QuestActionAsync(template.Id, isReturn: false).GetAwaiter().GetResult())
                 {
                     Printer.PrintError(Localization.T("console.quest.accept_refused"));
-                    return;
+                    return null;
                 }
                 quest = template.Clone();
                 quest.Status = quest.IsTalkOnly ? QuestStatus.Completed : QuestStatus.InProgress;
@@ -152,10 +175,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 // Also grants the accept items and counts items already carried.
                 quest = QuestManager.StartQuest(Character, template);
             }
-
-            Console.WriteLine(quest.IsTalkOnly
-                ? Localization.T("console.quest.accepted_completed", Localization.T(quest.Name))
-                : Localization.T("console.quest.accepted", Localization.T(quest.Name)));
+            return quest;
         }
 
         // ── CN8: Quest dialog ─────────────────────────────────────────────────────
