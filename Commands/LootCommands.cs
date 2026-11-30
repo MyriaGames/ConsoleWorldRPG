@@ -27,6 +27,7 @@
             {
                 if (Character.Inventory.AddItem(item, Character))
                 {
+                    Console.Write("  - ");
                     Printer.PrintColoredItemName(item);
                     Console.WriteLine();
                 }

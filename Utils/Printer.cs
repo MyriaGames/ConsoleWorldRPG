@@ -50,7 +50,7 @@ namespace Myria.ConsoleApp.Utils
                 _                    => ConsoleColor.Gray
             };
             Console.ForegroundColor = color;
-            Console.Write($" - {displayName}");
+            Console.Write(displayName);
             Console.ResetColor();
         }
 
@@ -83,8 +83,9 @@ namespace Myria.ConsoleApp.Utils
             if (room.IsCity && room.Npcs.Count > 0)
             {
                 Console.WriteLine(Localization.T("console.look.people_header"));
-                foreach (var npc in room.Npcs)
-                    Console.WriteLine(Localization.T("console.common.list_item", npc));
+                // Localized name plus the type, which 'go to' takes (it used to list raw ids).
+                foreach (var npc in room.NpcRefs)
+                    Console.WriteLine(Localization.T("console.common.list_item", $"{npc}  [{npc.Type.ToString().ToLowerInvariant()}]"));
             }
 
             if (room.Corpses.Any())
@@ -127,14 +128,16 @@ namespace Myria.ConsoleApp.Utils
             HelpLine("stats",                             "console.help.desc.stats");
             HelpLine("alloc <stat> [n]",                  "console.help.desc.alloc");
             HelpLine("jobs",                              "console.help.desc.jobs");
+            HelpLine("craft",                             "console.help.desc.craft");
             HelpLine("skills",                            "console.help.desc.skills");
             HelpLine("skill <n>",                         "console.help.desc.skill");
             HelpLine("buffs",                             "console.help.desc.buffs");
             HelpLine("slots",                             "console.help.desc.slots");
             HelpLine("inventory",                         "console.help.desc.inventory");
+            HelpLine("quests / quest <n>",                "console.help.desc.quests");
             HelpLine("go to <npc name>",                  "console.help.desc.go_to");
-            HelpLine("equip <item name>",                 "console.help.desc.equip");
-            HelpLine("use <item name>",                   "console.help.desc.use");
+            HelpLine("equip <item> [to <slot>]",          "console.help.desc.equip_slot");
+            HelpLine("use <item>",                        "console.help.desc.use");
             HelpLine("loot",                              "console.help.desc.loot");
             HelpLine("gather <source name>",              "console.help.desc.gather");
             HelpLine("map",                               "console.help.desc.map");
@@ -168,13 +171,16 @@ namespace Myria.ConsoleApp.Utils
             HelpLine("trade show",                        "console.help.desc.trade_show");
             HelpLine("trade confirm",                     "console.help.desc.trade_confirm");
             HelpLine("trade cancel",                      "console.help.desc.trade_cancel");
+            HelpLine("shops",                             "console.help.desc.shops");
             HelpLine("shop open",                         "console.help.desc.shop_open");
             HelpLine("shop close",                        "console.help.desc.shop_close");
             HelpLine("shop list",                         "console.help.desc.shop_list");
-            HelpLine("shop add <id> <qty> <price>",       "console.help.desc.shop_add");
-            HelpLine("shop remove <listingId>",           "console.help.desc.shop_remove");
-            HelpLine("shop visit <Character>",            "console.help.desc.shop_visit");
-            HelpLine("shop buy <Character> <id> [qty]",   "console.help.desc.shop_buy");
+            HelpLine("shop deposit <item> [qty] [price]", "console.help.desc.shop_deposit");
+            HelpLine("shop price <n> <price>",            "console.help.desc.shop_price");
+            HelpLine("shop unlist <n>",                   "console.help.desc.shop_unlist");
+            HelpLine("shop withdraw <n> [qty]",           "console.help.desc.shop_withdraw");
+            HelpLine("shop visit [Character]",            "console.help.desc.shop_visit");
+            HelpLine("shop buy <n> [qty]",                "console.help.desc.shop_buy");
             HelpLine("logout",                            "console.help.desc.logout");
             HelpLine("exit",                              "console.help.desc.exit");
         }
@@ -187,6 +193,7 @@ namespace Myria.ConsoleApp.Utils
             Console.WriteLine(Localization.T("console.help.debug_title"));
             HelpLine("/set level <level>", "console.help.desc.debug_set_level");
             HelpLine("/skillmaster",       "console.help.desc.debug_skillmaster");
+            HelpLine("/give <id> [n]",      "console.help.desc.debug_give");
             HelpLine("/help",              "console.help.desc.debug_help");
         }
 

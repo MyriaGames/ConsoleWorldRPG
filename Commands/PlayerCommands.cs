@@ -19,6 +19,15 @@
                 AllocStat(input[6..].Trim(), Character);
                 return true;
             }
+            else if (input == "craft")
+            {
+                // Wpf's Jobs-page crafting: only for an active job that allows it (e.g. Herbalist potions).
+                if (JobManager.GetJobPageCraftNpc(Character.ActiveJobId) is { } craftNpc)
+                    Myria.ConsoleApp.Entities.NPCs.CraftHandler.CraftMenu(Character, craftNpc, viaJobPage: true);
+                else
+                    Console.WriteLine(Localization.T("console.craft.not_here"));
+                return true;
+            }
             else if (input == "jobs")
             {
                 Printer.ShowJobs(Character);
@@ -109,7 +118,8 @@
                 {
                     CharacterService.SaveCharacter(LoginManager.UserAccount, Character);
                 }
-                Console.Clear();
+                // Throws when output isn't a real terminal (piped/redirected).
+                if (!Console.IsOutputRedirected) Console.Clear();
                 Game.LogOut = true;
                 return true;
             }
