@@ -39,9 +39,21 @@
             return false;
         }
 
+        /// <summary>equip &lt;item&gt; [to &lt;slot&gt;] - the slot picks e.g. one of the six ring slots
+        /// or a tool slot; without it the item goes into its first free slot.</summary>
         private static void EquipItem(string itemName, Character Character)
         {
-            var match = InventoryUtils.ResolveInventoryItem(itemName, Character);
+            string? slotKey = null;
+            int to = itemName.LastIndexOf(" to ", StringComparison.OrdinalIgnoreCase);
+            if (to > 0)
+            {
+                string slotName = itemName[(to + 4)..].Trim().ToLowerInvariant();
+                slotKey = SlotKeyFor(slotName);
+                if (slotKey is null) { Printer.PrintError(Localization.T("console.inventory.unknown_slot", slotName)); return; }
+                itemName = itemName[..to].Trim();
+            }
+
+            var match = ItemPicker.Resolve(itemName, Character);
             if (match is not EquipmentItem equipment)
             {
                 Console.WriteLine(Localization.T("console.inventory.cannot_equip"));
@@ -58,18 +70,30 @@
                 return;
             }
 
+            if (slotKey is not null && Character.EquipSlotFor(equipment, slotKey) is null)
+            {
+                Printer.PrintError(Localization.T("console.inventory.wrong_slot"));
+                return;
+            }
+
             if (ConsoleHubClient.IsConnected)
             {
-                var result = ConsoleHubClient.EquipItemAsync(equipment.Id).GetAwaiter().GetResult();
+                // The realm sends CharacterUpdated (bag + equipment) before it answers - no local mirror.
+                var result = ConsoleHubClient.EquipItemAsync(equipment, slotKey).GetAwaiter().GetResult();
                 if (result == null || !result.Success)
                 {
                     Printer.PrintError(result?.Reason ?? Localization.T("console.inventory.equip_failed"));
                     return;
                 }
             }
+            // Lib's swap puts the previous piece (and an off-hand a two-hander pushes out) back in the bag.
+            else if (!Character.Inventory.SwapEquipment(equipment, Character, slotKey, out var reason))
+            {
+                Printer.PrintError(reason ?? Localization.T("console.inventory.equip_failed"));
+                return;
+            }
 
-            Character.Equip(equipment);
-            Character.Inventory.RemoveItem(equipment);
+            Printer.PrintSuccess(Localization.T("console.inventory.equipped", Localization.T(equipment.Name)));
         }
 
         /// <summary>The slot key a typed slot name means (v0.3 revamp: weapon, offhand, helmet, chest,
@@ -101,8 +125,11 @@
 
             if (ConsoleHubClient.IsConnected)
             {
+                // CharacterUpdated (bag + equipment) arrives before the answer - no local mirror.
                 bool ok = ConsoleHubClient.UnequipItemAsync(key).GetAwaiter().GetResult();
                 if (!ok) { Printer.PrintError(Localization.T("console.inventory.unequip_failed")); return; }
+                Printer.PrintSuccess(Localization.T("console.inventory.unequipped", Localization.T(item.Name)));
+                return;
             }
 
             if (Character.Inventory.UnequipSlot(key, Character))
@@ -113,15 +140,24 @@
 
         private static void UseItem(string itemName, Character Character)
         {
-            var item = InventoryUtils.ResolveInventoryItem(itemName, Character);
+            var item = ItemPicker.Resolve(itemName, Character);
             if (item == null) { Console.WriteLine(Localization.T("console.inventory.dont_have", itemName)); return; }
 
             if (item is ConsumableItem consumable)
             {
+                // v0.3 potion tiers: refused below the item's level (the realm and Lib refuse it too).
+                if (!consumable.MeetsLevel(Character))
+                {
+                    Printer.PrintError(Localization.T("console.inventory.level_cannot_use", consumable.RequiredLevel));
+                    return;
+                }
                 if (ConsoleHubClient.IsConnected)
                 {
+                    // The realm uses it on its character and pushes bag + vitals before answering.
                     bool ok = ConsoleHubClient.UseItemAsync(item.Id).GetAwaiter().GetResult();
                     if (!ok) { Printer.PrintError(Localization.T("console.inventory.use_failed")); return; }
+                    Printer.PrintSuccess(Localization.T("console.inventory.used", Localization.T(item.Name)));
+                    return;
                 }
 
                 consumable.Use(Character);
@@ -135,12 +171,14 @@
 
         private static void ShowItem(Character Character, string itemName)
         {
-            var item = InventoryUtils.ResolveInventoryItem(itemName, Character)
-                ?? Character.Equipped.Values.FirstOrDefault(e => e?.Name.Equals(itemName, StringComparison.OrdinalIgnoreCase) == true);
+            // A bag item, or a worn one by its slot ('show weapon', 'show ring2').
+            var item = ItemPicker.Resolve(itemName, Character)
+                ?? (SlotKeyFor(itemName.ToLowerInvariant()) is { } slotKey ? Character.InSlot(slotKey) : null);
 
             if (item == null) { Printer.PrintError(Localization.T("console.inventory.no_item_named", itemName)); return; }
 
-            Console.WriteLine(Localization.T("console.inventory.item_name", Localization.T(item.Name)));
+            Console.WriteLine(Localization.T("console.inventory.item_name", Localization.T(item.Name)
+                + (item is EquipmentItem { UpgradeLevel: > 0 } up ? $" +{up.UpgradeLevel}" : "")));
             Console.WriteLine(Localization.T("console.inventory.item_description", Localization.T(item.Description)));
 
             if (item is EquipmentItem eq)
@@ -159,11 +197,48 @@
                 PrintBonus("SPR",     eq.BonusSPR);
                 PrintBonus("Crit",    eq.BonusCrit);
                 PrintBonus("Block",   eq.BonusBlock);
+                PrintBonus("HP",      eq.BonusHP);
+                PrintBonus("MP",      eq.BonusMP);
+                if (eq.TwoHanded)
+                    Console.WriteLine(Localization.T("console.inventory.two_handed"));
 
                 if (eq.AllowedClasses.Any())
                     Console.WriteLine(Localization.T("console.inventory.usable_by", string.Join(", ", eq.AllowedClasses)));
                 if (eq.RequiredLevel > 0)
                     Console.WriteLine(Localization.T("console.inventory.required_level", eq.RequiredLevel));
+                PrintSet(eq, Character);
+            }
+            else if (item is ConsumableItem { RequiredLevel: > 1 } usable)
+                Console.WriteLine(Localization.T("console.inventory.required_level", usable.RequiredLevel));
+        }
+
+        /// <summary>A set piece's set: pieces worn and each tier's bonuses for this character's skills
+        /// (reached tiers green). Like Wpf's item tooltip, plus the effect bonuses most sets give.</summary>
+        private static void PrintSet(EquipmentItem item, Character character)
+        {
+            if (Myria.Lib.Core.Services.Regestries.ItemSetRegistry.SetOf(item.Id) is not { } set) return;
+            int worn = Myria.Lib.Core.Services.Regestries.ItemSetRegistry.EquippedPieces(character, set);
+            Console.ForegroundColor = ConsoleColor.Cyan;
+            Console.WriteLine(Localization.T("console.inventory.set_header", Localization.T(set.Name), worn, set.Items.Count));
+            Console.ResetColor();
+            foreach (var tier in set.Tiers.OrderBy(t => t.Pieces))
+            {
+                // A set covers every class: only the bonuses for skills this character has.
+                foreach (var b in tier.Bonuses.Where(b => character.Skills.Any(s => s.Id == b.SkillId)))
+                {
+                    var parts = new List<string>();
+                    if (b.Power != 0)          parts.Add(Localization.T("console.set.power", Math.Round(b.Power * 100)));
+                    if (b.EffectPower != 0)    parts.Add(Localization.T("console.set.effect_power", Math.Round(b.EffectPower * 100)));
+                    if (b.EffectDuration != 0) parts.Add(Localization.T("console.set.effect_duration", b.EffectDuration));
+                    if (b.BuffMinutes != 0)    parts.Add(Localization.T("console.set.buff_minutes", b.BuffMinutes));
+                    if (b.ManaCost != 0)       parts.Add(Localization.T("console.set.mana", Math.Round(-b.ManaCost * 100)));
+                    if (b.Cooldown != 0)       parts.Add(Localization.T("console.set.cooldown", -b.Cooldown));
+                    if (b.Aggro != 0)          parts.Add(Localization.T("console.set.aggro", (b.Aggro > 0 ? "+" : "") + Math.Round(b.Aggro * 100)));
+                    string skill = SkillFactory.GetSkill(b.SkillId)?.Name ?? b.SkillId;
+                    Console.ForegroundColor = worn >= tier.Pieces ? ConsoleColor.Green : ConsoleColor.DarkGray;
+                    Console.WriteLine(Localization.T("console.inventory.set_tier", tier.Pieces, skill, string.Join(", ", parts)));
+                    Console.ResetColor();
+                }
             }
         }
 

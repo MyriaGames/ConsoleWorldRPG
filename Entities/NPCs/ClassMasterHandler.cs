@@ -31,7 +31,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
 
                 Console.WriteLine(Localization.T("console.npc.class_menu_leave"));
                 Console.Write("> ");
-                string input = Console.ReadLine()?.Trim() ?? "";
+                string input = ConsoleInput.ReadLine()?.Trim() ?? "";
                 if (input == "0") return;
 
                 if (!int.TryParse(input, out int choice) || choice < 1 || choice > allClasses.Count)
@@ -63,9 +63,16 @@ namespace Myria.ConsoleApp.Entities.NPCs
                     continue;
                 }
 
+                // Online the server decides first (it used to be changed locally and the answer
+                // ignored, so a refused change left the Console on a class the server didn't have).
+                // ChangeClass sends no CharacterUpdated, so the local change follows its yes.
+                if (ConsoleHubClient.IsConnected
+                    && !ConsoleHubClient.ChangeClassAsync(chosen.ToString()).GetAwaiter().GetResult())
+                {
+                    Printer.PrintError(Localization.T("console.npc.class_change_refused"));
+                    continue;
+                }
                 ClassManager.SetClass(Character, chosen);
-                if (ConsoleHubClient.IsConnected)
-                    _ = ConsoleHubClient.ChangeClassAsync(chosen.ToString());
                 Printer.PrintSuccess(Localization.T("console.npc.class_changed", Character.Class));
             }
         }

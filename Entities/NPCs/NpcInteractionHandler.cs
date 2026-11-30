@@ -76,7 +76,10 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 ?? refs.FirstOrDefault(n =>
                        n.Id.StartsWith(input, StringComparison.OrdinalIgnoreCase))
                 ?? refs.FirstOrDefault(n =>
-                       n.Type.ToString().Equals(input.Replace("_", ""), StringComparison.OrdinalIgnoreCase));
+                       n.Type.ToString().Equals(input.Replace("_", "").Replace(" ", ""), StringComparison.OrdinalIgnoreCase))
+                // the localized name 'look' shows
+                ?? refs.FirstOrDefault(n =>
+                       n.ToString().StartsWith(input, StringComparison.OrdinalIgnoreCase));
         }
 
         // ── Smith / craftsperson ─────────────────────────────────────────────────
@@ -96,7 +99,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                     Console.WriteLine(Localization.T("console.npc.menu_job_progress", npc.MasterJobId));
                 Console.WriteLine(Localization.T("console.npc.menu_leave"));
                 Console.Write("> ");
-                var choice = Console.ReadLine()?.Trim();
+                var choice = ConsoleInput.ReadLine()?.Trim();
                 switch (choice)
                 {
                     case "1": ShopHandler.SmithShopMenu(Character, npc); break;
@@ -126,7 +129,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                     Console.WriteLine(Localization.T("console.npc.menu_job_progress", npc.MasterJobId));
                 Console.WriteLine(Localization.T("console.npc.menu_leave"));
                 Console.Write("> ");
-                var choice = Console.ReadLine()?.Trim();
+                var choice = ConsoleInput.ReadLine()?.Trim();
                 switch (choice)
                 {
                     case "1" when npc.Services.Contains("shop_equipment") || npc.Services.Contains("shop_general"):

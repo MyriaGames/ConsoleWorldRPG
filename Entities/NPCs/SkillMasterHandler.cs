@@ -12,7 +12,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 Console.WriteLine(Localization.T("console.npc.skill_master_slots"));
                 Console.WriteLine(Localization.T("console.npc.menu_leave"));
                 Console.Write("> ");
-                switch (Console.ReadLine()?.Trim())
+                switch (ConsoleInput.ReadLine()?.Trim())
                 {
                     case "1": SkillCommands.ShowSkillsMenu(Character); break;
                     case "2": SkillCommands.SlotsMenu(Character);      break;

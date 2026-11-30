@@ -52,7 +52,7 @@
                         (lb.MpPercent * 100).ToString("0.#"), lb.DurationMinutes));
                 Console.WriteLine(Localization.T("console.skill.detail_commands_hint", respecCost));
                 Console.Write("> ");
-                string line = Console.ReadLine()?.Trim().ToLower() ?? "";
+                string line = ConsoleInput.ReadLine()?.Trim().ToLower() ?? "";
 
                 if (line == "done" || line == "") return;
 
@@ -82,9 +82,8 @@
 
         /// <summary>
         /// Casts a lasting-buff skill (v0.3; the Druid's Verdant Vigor) outside a fight: on yourself, or
-        /// online also on anyone in the same room. The console doesn't apply the server's
-        /// CharacterUpdated pushes, so the caster's side (mana, a buff on yourself, the skill use) is
-        /// mirrored locally from the result.
+        /// online also on anyone in the same room (the server's CharacterUpdated push brings the
+        /// caster's mana, buff and skill use).
         /// </summary>
         private static void CastOutOfCombat(Character Character, Skill skill, string? target)
         {
@@ -99,13 +98,11 @@
                 return;
             }
 
+            // Mana, the buff (on yourself) and the skill use arrive with the CharacterUpdated push
+            // before the answer; a target elsewhere gets its own push.
             var result = ConsoleHubClient.CastSkillOutOfCombatAsync(skill.Id, self ? null : target).GetAwaiter().GetResult();
             if (!result.Success) { Printer.PrintError(Localization.T(result.Reason ?? "skill.cast.notOutOfCombat")); return; }
 
-            Character.CurrentMana = result.CasterMana;
-            SkillLevelingService.GrantUsage(Character, skill.Id);
-            if (self && result.Buff is { } b)
-                Character.ApplyLastingBuff(Myria.Lib.Core.Services.LastingBuffService.FromSnapshots(new[] { b })[0]);
             Printer.PrintSuccess(Localization.T("skill.cast.done", Character.Name, self ? Character.Name : target!, skill.Name, skill.LastingBuff!.DurationMinutes));
         }
 
@@ -141,10 +138,18 @@
                 return;
             }
 
-            bool serverOk = !ConsoleHubClient.IsConnected
-                || ConsoleHubClient.SpendSkillPointAsync(baseSkill.Id, option.Id).GetAwaiter().GetResult();
+            if (ConsoleHubClient.IsConnected)
+            {
+                // The new skill progress arrives with the CharacterUpdated push before the answer
+                // (spending locally as well took two points).
+                if (ConsoleHubClient.SpendSkillPointAsync(baseSkill.Id, option.Id).GetAwaiter().GetResult())
+                    Printer.PrintSuccess(Localization.T("console.skill.bought", option.Description));
+                else
+                    Printer.PrintError(Localization.T("console.skill.buy_failed"));
+                return;
+            }
 
-            if (serverOk && SkillLevelingService.TrySpendPoint(Character, baseSkill, option.Id, out _))
+            if (SkillLevelingService.TrySpendPoint(Character, baseSkill, option.Id, out _))
             {
                 CharacterService.SaveCharacter(LoginManager.UserAccount, Character);
                 Printer.PrintSuccess(Localization.T("console.skill.bought", option.Description));
@@ -163,20 +168,23 @@
             }
 
             Console.Write(Localization.T("console.skill.respec_confirm", baseSkill.Name, respecCost) + " ");
-            if ((Console.ReadLine()?.Trim().ToLower() ?? "") is not ("y" or "yes" or "j" or "ja")) return;
+            if ((ConsoleInput.ReadLine()?.Trim().ToLower() ?? "") is not ("y" or "yes" or "j" or "ja")) return;
 
             if (ConsoleHubClient.IsConnected)
             {
-                // Server decides (and charges); mirror the charge locally best-effort - a stale local
-                // balance mustn't turn an already-done server respec into a reported failure.
+                // Server decides and charges; gold and skill progress arrive with the
+                // CharacterUpdated push before the answer.
                 if (!ConsoleHubClient.RespecSkillAsync(baseSkill.Id).GetAwaiter().GetResult())
                 {
                     Printer.PrintError(Localization.T("console.skill.respec_failed"));
                     return;
                 }
-                Character.Money.TrySpend(SkillLevelingService.RespecCostBronze);
+                Printer.PrintSuccess(Localization.T("console.skill.respec_done",
+                    SkillLevelingService.GetOrCreate(Character, baseSkill.Id).UnspentPoints));
+                return;
             }
-            else if (!Character.Money.TrySpend(SkillLevelingService.RespecCostBronze))
+
+            if (!Character.Money.TrySpend(SkillLevelingService.RespecCostBronze))
             {
                 Printer.PrintError(Localization.T("console.skill.respec_failed"));
                 return;
@@ -278,7 +286,7 @@
 
                 Console.WriteLine(Localization.T("console.skill.slots_commands_hint"));
                 Console.Write("> ");
-                string line = Console.ReadLine()?.Trim().ToLower() ?? "";
+                string line = ConsoleInput.ReadLine()?.Trim().ToLower() ?? "";
 
                 if (line == "done") return;
 

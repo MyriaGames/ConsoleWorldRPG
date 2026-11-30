@@ -48,16 +48,9 @@
                     });
                     return true;
                 }
+                // Bag and job XP arrive with the CharacterUpdated push before this answer - only report.
                 if (result.ItemId != null && ItemFactory.TryCreateItem(result.ItemId, out var serverItem))
-                {
-                    serverItem.StackSize = result.Amount;
-                    if (Character.Inventory.AddItem(serverItem, Character))
-                        Console.WriteLine(Localization.T("console.gather.success", result.Amount, Localization.T(serverItem.Name)));
-                    else
-                        Console.WriteLine(Localization.T("console.gather.inventory_full"));
-                }
-                if (!string.IsNullOrEmpty(result.JobId) && result.SkillXpGained > 0)
-                    JobManager.GrantSkillXp(Character, result.JobId, (int)result.SkillXpGained);
+                    Console.WriteLine(Localization.T("console.gather.success", result.Amount, Localization.T(serverItem.Name)));
                 if (result.RemainingGathers >= 0)
                     Character.CurrentRoom.GathersRemaining = result.RemainingGathers;
                 return true;

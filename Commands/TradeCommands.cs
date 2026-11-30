@@ -49,7 +49,7 @@ namespace Myria.ConsoleApp.Commands
             Console.ResetColor();
         }
 
-        public static bool Handle(string input, Character _)
+        public static bool Handle(string input, Character character)
         {
             if (input == "trade")
             {
@@ -57,27 +57,29 @@ namespace Myria.ConsoleApp.Commands
                 return true;
             }
 
-            if (input.StartsWith("trade accept "))
+            if (input == "trade accept" || input.StartsWith("trade accept "))
             {
-                string id = input[13..].Trim();
-                if (!ConsoleHubClient.PendingTradeProposals.ContainsKey(id))
+                string arg = input.Length > 12 ? input[13..].Trim() : "";
+                if (PendingProposal(arg) is not { } id)
                 {
-                    Console.WriteLine(Localization.T("console.trade.no_pending", id));
+                    Console.WriteLine(Localization.T("console.trade.no_pending", arg));
                     return true;
                 }
                 ConsoleHubClient.AcceptTradeAsync(id).GetAwaiter().GetResult();
+                ConsoleHubClient.PendingTradeProposals.Remove(id);
                 return true;
             }
 
-            if (input.StartsWith("trade decline "))
+            if (input == "trade decline" || input.StartsWith("trade decline "))
             {
-                string id = input[14..].Trim();
-                if (!ConsoleHubClient.PendingTradeProposals.ContainsKey(id))
+                string arg = input.Length > 13 ? input[14..].Trim() : "";
+                if (PendingProposal(arg) is not { } id)
                 {
-                    Console.WriteLine(Localization.T("console.trade.no_pending", id));
+                    Console.WriteLine(Localization.T("console.trade.no_pending", arg));
                     return true;
                 }
                 ConsoleHubClient.DeclineTradeAsync(id).GetAwaiter().GetResult();
+                ConsoleHubClient.PendingTradeProposals.Remove(id);
                 Console.WriteLine(Localization.T("console.trade.proposal_declined"));
                 return true;
             }
@@ -91,11 +93,14 @@ namespace Myria.ConsoleApp.Commands
                     Console.WriteLine(Localization.T("console.trade.add_item_usage"));
                     return true;
                 }
-                string itemId = parts[0];
                 int qty = 1;
                 if (parts.Length > 1 && int.TryParse(parts[1], out int q)) qty = q;
                 if (qty <= 0) { Console.WriteLine(Localization.T("console.trade.quantity_positive")); return true; }
-                ConsoleHubClient.AddTradeItemAsync(itemId, qty).GetAwaiter().GetResult();
+                // A bag number, an id prefix or id+level (ItemPicker): the exact piece is offered -
+                // by id alone the server took the first one with that id, whatever its upgrade.
+                var item = ItemPicker.Resolve(parts[0], character);
+                if (item is null) { Printer.PrintError(Localization.T("console.inventory.dont_have", parts[0])); return true; }
+                ConsoleHubClient.AddTradeItemAsync(item, qty).GetAwaiter().GetResult();
                 return true;
             }
 
@@ -113,13 +118,15 @@ namespace Myria.ConsoleApp.Commands
 
             if (input.StartsWith("trade remove "))
             {
-                string itemId = input[13..].Trim();
-                if (string.IsNullOrWhiteSpace(itemId))
+                string which = input[13..].Trim();
+                if (string.IsNullOrWhiteSpace(which))
                 {
                     Console.WriteLine(Localization.T("console.trade.remove_usage"));
                     return true;
                 }
-                ConsoleHubClient.RemoveTradeItemAsync(itemId).GetAwaiter().GetResult();
+                var offered = FindOffered(which);
+                if (offered is null) { Printer.PrintError(Localization.T("console.trade.not_offered", which)); return true; }
+                ConsoleHubClient.RemoveTradeItemAsync(offered.ItemId, offered.UpgradeLevel, offered.CraftQuality).GetAwaiter().GetResult();
                 return true;
             }
 
@@ -159,6 +166,32 @@ namespace Myria.ConsoleApp.Commands
             return false;
         }
 
+        /// <summary>The proposal 'trade accept/decline [x]' means: by id, by proposer name, or - with
+        /// nothing given - the only pending one (typing the id, a GUID, was the only way).</summary>
+        private static string? PendingProposal(string arg)
+        {
+            var pending = ConsoleHubClient.PendingTradeProposals;
+            if (arg.Length == 0) return pending.Count == 1 ? pending.Keys.First() : null;
+            if (pending.ContainsKey(arg)) return arg;
+            return pending.FirstOrDefault(kv => string.Equals(kv.Value, arg, StringComparison.OrdinalIgnoreCase)).Key;
+        }
+
+        /// <summary>id, plus "+level" for an upgraded piece - what 'trade remove' takes.</summary>
+        private static string Label(TradeItem i) => i.UpgradeLevel > 0 ? $"{i.ItemId}+{i.UpgradeLevel}" : i.ItemId;
+
+        /// <summary>The item in your own offer meant by 'trade remove': its id (prefix), optionally
+        /// with "+level" to tell same-id pieces apart.</summary>
+        private static TradeItem? FindOffered(string which)
+        {
+            var mine = _lastSnap?.MyItems ?? new List<TradeItem>();
+            int? level = null;
+            int plus = which.LastIndexOf('+');
+            if (plus > 0 && int.TryParse(which[(plus + 1)..], out int l)) { level = l; which = which[..plus]; }
+            var hits = mine.Where(i => i.ItemId.StartsWith(which, StringComparison.OrdinalIgnoreCase)
+                                       && (level is null || i.UpgradeLevel == level)).ToList();
+            return hits.Count == 1 ? hits[0] : null;   // several: the player adds "+level"
+        }
+
         private static void PrintSnap(TradeSnapshot snap)
         {
             string partner = _partnerName ?? Localization.T("console.trade.default_partner_name");
@@ -167,14 +200,14 @@ namespace Myria.ConsoleApp.Commands
             if (snap.MyItems.Count == 0 && snap.MyGold == 0)
                 Console.WriteLine(Localization.T("console.trade.nothing"));
             foreach (var i in snap.MyItems)
-                Console.WriteLine(Localization.T("console.trade.item_line", i.ItemId, Localization.T(i.Name), i.Quantity));
+                Console.WriteLine(Localization.T("console.trade.item_line", Label(i), Localization.T(i.Name), i.Quantity));
             if (snap.MyGold > 0)
                 Console.WriteLine(Localization.T("console.trade.gold_line", snap.MyGold));
             Console.WriteLine(Localization.T("console.trade.their_offer", partner));
             if (snap.TheirItems.Count == 0 && snap.TheirGold == 0)
                 Console.WriteLine(Localization.T("console.trade.nothing"));
             foreach (var i in snap.TheirItems)
-                Console.WriteLine(Localization.T("console.trade.item_line", i.ItemId, Localization.T(i.Name), i.Quantity));
+                Console.WriteLine(Localization.T("console.trade.item_line", Label(i), Localization.T(i.Name), i.Quantity));
             if (snap.TheirGold > 0)
                 Console.WriteLine(Localization.T("console.trade.gold_line", snap.TheirGold));
             string myReady   = snap.ImReady      ? Localization.T("console.trade.ready")     : Localization.T("console.trade.not_ready");

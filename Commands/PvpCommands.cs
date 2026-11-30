@@ -13,7 +13,6 @@ namespace Myria.ConsoleApp.Commands
         private static PvpSnapshot? _snap;          // current fight, null when not in one
         private static int _mySide;                 // 1 = SideA, 2 = SideB
         private static Character? _player;
-        private static Item? _pendingItem;          // item sent with "use", mirrored once the server confirms
         private static Timer? _stallTimer;
         private static List<PvpTargetInfo> _lastTargets = new();
 
@@ -89,9 +88,9 @@ namespace Myria.ConsoleApp.Commands
 
             if (input.StartsWith("use "))
             {
-                var item = Myria.Lib.Core.Utils.InventoryUtils.ResolveInventoryItem(input[4..].Trim(), character);
+                var item = ItemPicker.Resolve(input[4..].Trim(), character);
                 if (item is not ConsumableItem) { Printer.PrintError(Localization.T("console.combat.invalid_item")); return true; }
-                lock (Sync) _pendingItem = item;
+                // The used item leaves the bag through the server's CharacterUpdated push.
                 _ = SendAsync(ConsoleHubClient.PvpUseItemAsync(item.Id));
                 return true;
             }
@@ -152,7 +151,6 @@ namespace Myria.ConsoleApp.Commands
             {
                 _snap = snap;
                 _mySide = snap.SideA.Any(c => IsMe(c.Name)) ? 1 : 2;
-                _pendingItem = null;
                 _stallTimer?.Dispose();
                 _stallTimer = new Timer(_ =>
                 {
@@ -168,7 +166,6 @@ namespace Myria.ConsoleApp.Commands
         {
             lock (Sync) { if (_snap == null) return; _snap = snap; }
             foreach (var msg in snap.LogEntries) PrintLog(msg);
-            MirrorItemUse(snap);
             PrintTurn();
         }
 
@@ -182,36 +179,18 @@ namespace Myria.ConsoleApp.Commands
                 _stallTimer = null;
             }
             foreach (var msg in snap.LogEntries) PrintLog(msg);
-            MirrorItemUse(snap);
 
-            // The console doesn't apply the server's CharacterUpdated pushes, so take the settled
-            // result from here. HP/MP need nothing: the server restores the pre-fight values, which
-            // is what the console's local copy still holds (it never applied fight damage).
+            // Rating, Arena Marks, wins/losses and the restored HP/MP arrived with the server's
+            // CharacterUpdated push just before this (adding them here as well counted them twice).
             var mine = snap.Results?.FirstOrDefault(r => IsMe(r.Name));
             if (mine != null && _player != null)
             {
-                _player.PvpRating = mine.NewRating;
-                _player.PvpCurrency += mine.CurrencyDelta;
-                if (mine.Won) _player.PvpWins++; else _player.PvpLosses++;
                 Console.WriteLine(mine.Won
                     ? Localization.T("console.pvp.result_win", mine.NewRating, mine.RatingDelta, mine.CurrencyDelta)
                     : Localization.T("console.pvp.result_loss", mine.NewRating, mine.RatingDelta));
             }
             else
                 Console.WriteLine(Localization.T("console.pvp.fight_over"));
-        }
-
-        /// <summary>Consumes the "use"d item locally once the server's log shows we used it.</summary>
-        private static void MirrorItemUse(PvpSnapshot snap)
-        {
-            Item? item;
-            lock (Sync) { item = _pendingItem; }
-            if (item == null || _player == null) return;
-            if (snap.LogEntries.Any(e => e.Key == "pg.fight.log.usedItem" && e.Args.FirstOrDefault() == _player.Name))
-            {
-                _player.Inventory.ConsumeOne(item);
-                lock (Sync) _pendingItem = null;
-            }
         }
 
         // ── Display helpers ───────────────────────────────────────────────────

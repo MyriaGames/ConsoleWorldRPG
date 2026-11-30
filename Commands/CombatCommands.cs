@@ -70,7 +70,7 @@
                 {
                     // use <item> - resolved against the local inventory (id prefix, like the
                     // offline "use"), then sent by exact id; the server re-resolves it itself.
-                    var item = Myria.Lib.Core.Utils.InventoryUtils.ResolveInventoryItem(input[4..].Trim(), Character);
+                    var item = ItemPicker.Resolve(input[4..].Trim(), Character);
                     if (item is not ConsumableItem)
                     {
                         Console.WriteLine(Localization.T("console.combat.invalid_item"));
@@ -129,44 +129,70 @@
         {
             var snap = await ConsoleHubClient.GroupCharacterAttackAsync(targetIndex);
             if (snap == null || snap.Characters.Count == 0)
+            {
                 Console.WriteLine(Localization.T("console.combat.invalid_attack"));
+                await ResyncAsync();
+            }
             // GroupCombatUpdated/Finished events handle display
+        }
+
+        /// <summary>
+        /// After a refused action, asks the server what the fight really looks like (Wpf's
+        /// ResyncGroupCombatStateAsync): a missed broadcast or a reconnect used to leave the Console
+        /// believing it was in a fight that had ended, or waiting on the wrong player's turn.
+        /// </summary>
+        private static async Task ResyncAsync()
+        {
+            var snap = await ConsoleHubClient.GetGroupCombatStateAsync();
+            if (snap is null)
+            {
+                _isGroupCombat = false;
+                _groupSnap = null;
+                Console.WriteLine(Localization.T("console.combat.desynced"));
+                return;
+            }
+            if (snap.Finished) { OnGroupCombatFinished(snap); return; }
+            _groupSnap = snap;
+            PrintGroupState(snap);
         }
 
         private static async Task DoGroupCastAsync(string skillId, int targetIndex)
         {
             var snap = await ConsoleHubClient.GroupCharacterCastSkillAsync(skillId, targetIndex);
             if (snap == null || snap.Characters.Count == 0)
+            {
                 Console.WriteLine(Localization.T("console.combat.invalid_cast"));
+                await ResyncAsync();
+            }
         }
 
         private static async Task DoGroupUseItemAsync(Character character, Item item)
         {
+            // The used item leaves the bag through the server's CharacterUpdated push.
             var snap = await ConsoleHubClient.GroupCharacterUseItemAsync(item.Id);
             if (snap == null || snap.Characters.Count == 0)
             {
                 Console.WriteLine(Localization.T("console.combat.invalid_item"));
-                return;
+                await ResyncAsync();
             }
-            MirrorItemUse(character, item, snap.LogEntries);
-        }
-
-        /// <summary>
-        /// The console doesn't consume the server's CharacterUpdated inventory push, so - like the
-        /// out-of-combat "use" - it mirrors a server-confirmed use onto the local inventory itself.
-        /// Only when the turn's log shows this character actually used it (a stunned turn doesn't).
-        /// </summary>
-        internal static void MirrorItemUse(Character character, Item item, IEnumerable<CombatLogMessage> log)
-        {
-            if (log.Any(e => e.Key == "pg.fight.log.usedItem" && e.Args.FirstOrDefault() == character.Name))
-                character.Inventory.ConsumeOne(item);
         }
 
         /// <summary>Combat log args can carry item name keys (e.g. "pg.fight.log.usedItem"'s
         /// item) - translate those; everything else passes through unchanged.</summary>
         internal static object[] LocalizeLogArgs(IEnumerable<object> args) =>
-            args.Select(a => a is string s && s.StartsWith("item.", StringComparison.OrdinalIgnoreCase)
-                ? Localization.T(s) : a).ToArray();
+            args.Select(a => a is string s
+                ? (s.StartsWith("item.", StringComparison.OrdinalIgnoreCase) ? Localization.T(s) : LocalizeMonsterNames(s))
+                : a).ToArray();
+
+        // Monster names arrive as keys ("monster.marsh_viper.name"), also inside longer args - same
+        // rule as Wpf's LocalizationText.LocalizeMonsterName (the Console printed the raw key).
+        private static readonly System.Text.RegularExpressions.Regex MonsterNameKey =
+            new(@"monster\.[A-Za-z0-9_]+\.name", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        internal static string LocalizeMonsterNames(string text) =>
+            text.Contains("monster.", StringComparison.OrdinalIgnoreCase)
+                ? MonsterNameKey.Replace(text, m => Localization.T(m.Value))
+                : text;
 
         // ── Display helpers ───────────────────────────────────────────────────
 

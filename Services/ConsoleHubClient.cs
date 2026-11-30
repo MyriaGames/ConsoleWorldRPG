@@ -65,7 +65,26 @@ namespace Myria.ConsoleApp.Services
         /// always an attack, never a self-hosted server.</summary>
         public static readonly IReadOnlyList<string> CaOnlyHosts = [new Uri(DefaultAuthBaseUrl).Host];
 
-        private static readonly HttpClient _http = new(CreatePinnedHandler());
+        // Every request says which client version it comes from (mirrors Myria.Wpf's
+        // ServerApiService.ClientVersionHeader): Auth and the realm refuse versions older than
+        // themselves with 426, so without the header a deployed server shuts the Console out.
+        public const string ClientVersionHeader = "X-Myria-Client-Version";
+        public static string ClientVersion { get; } = ReadClientVersion();
+
+        private static string ReadClientVersion()
+        {
+            var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
+            return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+        }
+
+        private static readonly HttpClient _http = CreateHttpClient();
+
+        private static HttpClient CreateHttpClient()
+        {
+            var client = new HttpClient(CreatePinnedHandler());
+            client.DefaultRequestHeaders.Add(ClientVersionHeader, ClientVersion);
+            return client;
+        }
         private static readonly JsonSerializerOptions _jsonOpts = new() { PropertyNameCaseInsensitive = true };
         private static HubConnection? _connection;
         private static string? _token;
@@ -100,12 +119,31 @@ namespace Myria.ConsoleApp.Services
 
         public static event Action?                        PartyDisbanded;
         public static event Action?                        KickedFromParty;
+        public static event Action<string>?                PartyLootMasterChanged;  // loot master's name
+        public static string? CurrentPartyLootMaster { get; private set; }
+
+        // ── Character sync / session end ─────────────────────────────────────────
+        /// <summary>Server-authoritative character sync (inventory, gold, vitals, progress, quests,
+        /// jobs, equipment, ...). The realm sends it before it returns from equip/use/sell/buy/craft/
+        /// upgrade/gather/quest/skill-point calls and after trades and loot, so callers must not
+        /// mirror those results onto the local character as well (that applied them twice).</summary>
+        public static event Action<CharacterUpdateDto>?    CharacterUpdated;
+        /// <summary>The server ended this session (account logged in elsewhere, banned, ...).</summary>
+        public static event Action?                        ForceLoggedOut;
+        /// <summary>The hub connection is gone for good (automatic reconnect gave up, or the realm
+        /// couldn't be reached at all) while still logged in. Playing on would not be saved.</summary>
+        public static event Action?                        ConnectionLost;
+        /// <summary>The last connect attempt was refused as outdated (HTTP 426).</summary>
+        public static bool LastFailureWasOutdated { get; private set; }
 
         // ── Shop state ───────────────────────────────────────────────────────────
         public static event Action<string>?                ShopOpened;
         public static event Action<string>?                ShopClosed;
-        public static event Action<List<ShopListing>>?     ShopListUpdated;
-        public static event Action<string, string, int, long>? ShopSale;
+        /// <summary>Your own shop's full stock (stored and listed), after every change to it.</summary>
+        public static event Action<List<ShopStockItem>>?   MyShopUpdated;
+        public static event Action<string, string, int, long, long>? ShopSale;   // buyer, itemId, qty, paid, fee
+        /// <summary>Owners of the shops visible in the room just entered (sent on every room join).</summary>
+        public static List<string> CurrentRoomShops { get; } = new();
         public static event Action<bool, string, string, int, long>? ShopBuyResult;
 
         // ── Group combat state ──────────────────────────────────────────────────
@@ -263,9 +301,38 @@ namespace Myria.ConsoleApp.Services
                     // doesn't fall back to default validation (which would reject a self-signed
                     // server cert outright) once BaseUrl points at https://.
                     opts.HttpMessageHandlerFactory = _ => CreatePinnedHandler();
+                    opts.Headers[ClientVersionHeader] = ClientVersion;
                 })
                 .WithAutomaticReconnect()
                 .Build();
+
+            _connection.On("ForceLogout", () => ForceLoggedOut?.Invoke());
+
+            // Applied by the subscriber (Game) to the live character; Character.ApplyCharacterUpdate
+            // is snapshot-based (absolute gold, bag reconciled to the server's list), so it's safe
+            // to receive more than once.
+            _connection.On<CharacterUpdateDto>("CharacterUpdated", update =>
+            {
+                CharacterUpdated?.Invoke(update);
+                Interlocked.Increment(ref _characterUpdates);   // counted once applied (see WithPush)
+            });
+
+            _connection.On<string>("PartyLootMaster", lootMaster =>
+            {
+                CurrentPartyLootMaster = lootMaster;
+                PartyLootMasterChanged?.Invoke(lootMaster);
+            });
+
+            // Without this the Console carried on against a dead connection: nothing done after that
+            // reached the server or was saved. DisconnectAsync clears _connection before stopping, so
+            // a deliberate logout doesn't count as lost.
+            var thisConnection = _connection;
+            _connection.Closed += _ =>
+            {
+                if (ReferenceEquals(_connection, thisConnection) && _token is not null)
+                    ConnectionLost?.Invoke();
+                return Task.CompletedTask;
+            };
 
             _connection.Reconnected += async _ =>
             {
@@ -330,16 +397,29 @@ namespace Myria.ConsoleApp.Services
             });
 
             _connection.On<string>("ShopOpened", ownerName =>
-                ShopOpened?.Invoke(ownerName));
+            {
+                lock (CurrentRoomShops) if (!CurrentRoomShops.Contains(ownerName)) CurrentRoomShops.Add(ownerName);
+                ShopOpened?.Invoke(ownerName);
+            });
 
             _connection.On<string>("ShopClosed", ownerName =>
-                ShopClosed?.Invoke(ownerName));
+            {
+                lock (CurrentRoomShops) CurrentRoomShops.Remove(ownerName);
+                ShopClosed?.Invoke(ownerName);
+            });
 
-            _connection.On<List<ShopListing>>("ShopListUpdated", listings =>
-                ShopListUpdated?.Invoke(listings));
+            _connection.On<List<string>>("RoomShops", owners =>
+            {
+                lock (CurrentRoomShops) { CurrentRoomShops.Clear(); CurrentRoomShops.AddRange(owners); }
+            });
 
-            _connection.On<string, string, int, long>("ShopSale", (buyer, itemName, qty, paid) =>
-                ShopSale?.Invoke(buyer, itemName, qty, paid));
+            // The server never sent "ShopListUpdated" (what the Console listened to): it's MyShopUpdated.
+            _connection.On<List<ShopStockItem>>("MyShopUpdated", items => MyShopUpdated?.Invoke(items));
+
+            // Five arguments since the market fee: a four-argument handler was never bound, so the
+            // seller never heard about a sale.
+            _connection.On<string, string, int, long, long>("ShopSale", (buyer, itemId, qty, paid, fee) =>
+                ShopSale?.Invoke(buyer, itemId, qty, paid, fee));
 
             _connection.On<bool, string, string, int, long>("ShopBuyResult", (ok, err, itemName, qty, paid) =>
                 ShopBuyResult?.Invoke(ok, err, itemName, qty, paid));
@@ -433,23 +513,58 @@ namespace Myria.ConsoleApp.Services
             _connection.On<string>("GuildMemberOffline", n =>
                 GuildMemberOffline?.Invoke(n));
 
+            LastFailureWasOutdated = false;
             try
             {
                 await _connection.StartAsync();
             }
-            catch { /* hub unavailable — game continues in single-Character mode */ }
+            catch (Exception ex)
+            {
+                // The caller (Game.TryConnectHubAsync) sees IsConnected == false and returns to the
+                // login menu: playing on offline with the server's character would lose everything.
+                LastFailureWasOutdated = ex is HttpRequestException { StatusCode: (System.Net.HttpStatusCode)426 };
+            }
+        }
+
+        // ── Waiting for the CharacterUpdated push ────────────────────────────────
+        // The realm sends CharacterUpdated before it answers equip/use/sell/craft/..., but the SignalR
+        // client runs push handlers on its own dispatch loop: the awaited answer can arrive before
+        // the push is applied, so the bag listed right after a sale still showed the sold item.
+        private static int _characterUpdates;
+
+        /// <summary>Awaits <paramref name="call"/>; when <paramref name="pushed"/> says the server
+        /// changed the character, waits (up to 1 s) until its CharacterUpdated push has been applied.</summary>
+        private static async Task<T> WithPush<T>(Task<T> call, Func<T, bool> pushed)
+        {
+            int before = Volatile.Read(ref _characterUpdates);
+            var result = await call;
+            if (pushed(result))
+            {
+                var until = DateTime.UtcNow.AddSeconds(1);
+                while (Volatile.Read(ref _characterUpdates) == before && DateTime.UtcNow < until)
+                    await Task.Delay(10);
+            }
+            return result;
         }
 
         public static async Task DisconnectAsync()
         {
-            if (_connection is null) return;
-            try { await _connection.StopAsync(); } catch { }
-            await _connection.DisposeAsync();
+            var conn = _connection;
+            // Cleared before stopping so the Closed handler doesn't report a deliberate logout as lost.
             _connection = null;
+            if (conn is not null)
+            {
+                try { await conn.StopAsync(); } catch { }
+                await conn.DisposeAsync();
+            }
             _token = null;
             _http.DefaultRequestHeaders.Authorization = null;
             CurrentPartyMembers.Clear();
             CurrentPartyLeader = null;
+            CurrentPartyLootMaster = null;
+            CurrentRoomCharacters.Clear();
+            lock (CurrentRoomShops) CurrentRoomShops.Clear();
+            PendingTradeProposals.Clear();
         }
 
         // ── Hub invocations ───────────────────────────────────────────────────────
@@ -555,29 +670,57 @@ namespace Myria.ConsoleApp.Services
                 try { await _connection!.InvokeAsync("CloseShop"); } catch { }
         }
 
-        public static async Task AddShopListingAsync(string itemId, int qty, long price)
-        {
-            if (IsConnected)
-                try { await _connection!.InvokeAsync("AddShopListing", itemId, qty, price); } catch { }
-        }
+        // Player shop (the realm's model): items are deposited into the shop's storage, listed by
+        // giving them a price, unlisted again, or withdrawn. All by exact piece (id + upgrade state).
+        // Each change answers with MyShopUpdated (stock) and, for deposit/withdraw, CharacterUpdated (bag).
 
-        public static async Task RemoveShopListingAsync(string listingId)
+        public static async Task<List<ShopStockItem>> GetMyShopAsync()
         {
             if (IsConnected)
-                try { await _connection!.InvokeAsync("RemoveShopListing", listingId); } catch { }
-        }
-
-        public static async Task<List<ShopListing>> BrowseShopAsync(string ownerName)
-        {
-            if (IsConnected)
-                try { return await _connection!.InvokeAsync<List<ShopListing>>("BrowseShop", ownerName); } catch { }
+                try { return await _connection!.InvokeAsync<List<ShopStockItem>>("GetMyShop"); } catch { }
             return new();
         }
 
-        public static async Task BuyFromShopAsync(string ownerName, string listingId, int qty)
+        public static async Task<bool> DepositShopItemAsync(Item item, int quantity)
+        {
+            var (level, quality) = UpgradeStateOf(item);
+            if (IsConnected)
+                try { return await WithPush(_connection!.InvokeAsync<bool>("DepositShopItemInstance", item.Id, quantity, level, quality), r => r); } catch { }
+            return false;
+        }
+
+        public static async Task<int> WithdrawShopItemAsync(ShopStockItem stock, int quantity)
         {
             if (IsConnected)
-                try { await _connection!.InvokeAsync("BuyFromShop", ownerName, listingId, qty); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<int>("WithdrawShopItemInstance", stock.ItemId, quantity, stock.UpgradeLevel, stock.CraftQuality), r => r > 0); } catch { }
+            return 0;
+        }
+
+        public static async Task SetShopItemPriceAsync(string itemId, long price, int upgradeLevel, float craftQuality)
+        {
+            if (IsConnected)
+                try { await _connection!.InvokeAsync("SetShopItemPriceInstance", itemId, price, upgradeLevel, craftQuality); } catch { }
+        }
+
+        public static async Task UnlistShopItemAsync(ShopStockItem stock)
+        {
+            if (IsConnected)
+                try { await _connection!.InvokeAsync("UnlistShopItemInstance", stock.ItemId, stock.UpgradeLevel, stock.CraftQuality); } catch { }
+        }
+
+        /// <summary>Only the listed (priced) items of an open shop.</summary>
+        public static async Task<List<ShopStockItem>> BrowseShopAsync(string ownerName)
+        {
+            if (IsConnected)
+                try { return await _connection!.InvokeAsync<List<ShopStockItem>>("BrowseShop", ownerName); } catch { }
+            return new();
+        }
+
+        /// <summary>Buys exactly this listing; the answer comes as ShopBuyResult (bag/gold as CharacterUpdated).</summary>
+        public static async Task BuyFromShopAsync(string ownerName, ShopStockItem listing, int qty)
+        {
+            if (IsConnected)
+                try { await _connection!.InvokeAsync("BuyFromShopInstance", ownerName, listing.ItemId, qty, listing.UpgradeLevel, listing.CraftQuality); } catch { }
         }
 
         // ── Hub trade actions ─────────────────────────────────────────────────────
@@ -605,17 +748,24 @@ namespace Myria.ConsoleApp.Services
             }
         }
 
-        public static async Task AddTradeItemAsync(string itemId, int quantity)
+        /// <summary>Offers exactly this piece (id + upgrade state), not just the first with its id.</summary>
+        public static async Task AddTradeItemAsync(Item item, int quantity)
         {
+            var (level, quality) = UpgradeStateOf(item);
             if (IsConnected)
-                try { await _connection!.InvokeAsync("AddTradeItem", itemId, quantity); } catch { }
+                try { await _connection!.InvokeAsync("AddTradeItemInstance", item.Id, quantity, level, quality); } catch { }
         }
 
-        public static async Task RemoveTradeItemAsync(string itemId)
+        public static async Task RemoveTradeItemAsync(string itemId, int upgradeLevel, float craftQuality)
         {
             if (IsConnected)
-                try { await _connection!.InvokeAsync("RemoveTradeItem", itemId); } catch { }
+                try { await _connection!.InvokeAsync("RemoveTradeItemInstance", itemId, upgradeLevel, craftQuality); } catch { }
         }
+
+        /// <summary>The upgrade state the realm's *Instance methods identify a piece by (0 / 1 for
+        /// anything that isn't equipment).</summary>
+        public static (int UpgradeLevel, float CraftQuality) UpgradeStateOf(Item item) =>
+            item is EquipmentItem eq ? (eq.UpgradeLevel, eq.CraftQuality) : (0, 1f);
 
         public static async Task SetTradeGoldAsync(long amount)
         {
@@ -660,7 +810,7 @@ namespace Myria.ConsoleApp.Services
         public static async Task<CombatTurnResult?> CharacterUseItemAsync(string itemId)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<CombatTurnResult>("CharacterUseItem", itemId); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<CombatTurnResult>("CharacterUseItem", itemId), r => r?.Success == true); } catch { }
             return null;
         }
 
@@ -746,21 +896,53 @@ namespace Myria.ConsoleApp.Services
         public static async Task<GatherActionResult?> GatherAsync(int roomId)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<GatherActionResult>("Gather", roomId); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<GatherActionResult>("Gather", roomId), r => r?.Success == true); } catch { }
             return null;
         }
 
         public static async Task<CraftActionResult?> CraftAsync(string npcId, string recipeId, int quantity)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<CraftActionResult>("Craft", npcId, recipeId, quantity); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<CraftActionResult>("Craft", npcId, recipeId, quantity), r => r?.Success == true); } catch { }
             return null;
         }
 
-        public static async Task<UpgradeActionResult?> UpgradeAsync(string npcId, string itemId)
+        /// <summary>The group fight this character is in, as the server sees it (null: none).</summary>
+        public static async Task<GroupCombatSnapshot?> GetGroupCombatStateAsync()
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<UpgradeActionResult>("Upgrade", npcId, itemId); } catch { }
+                try { return await _connection!.InvokeAsync<GroupCombatSnapshot?>("GetGroupCombatState"); } catch { }
+            return null;
+        }
+
+        /// <summary>The server's level/XP/stat progression (its math: rookie bonus, level-gap scaling).</summary>
+        public static async Task<CharacterProgressResult?> GetCharacterProgressAsync()
+        {
+            if (IsConnected)
+                try { return await _connection!.InvokeAsync<CharacterProgressResult?>("GetCharacterProgress"); } catch { }
+            return null;
+        }
+
+        /// <summary>Sends this character's HP/MP/level to the party (PartyMemberStats for the others).</summary>
+        public static async Task UpdatePartyStatsAsync()
+        {
+            if (IsConnected && CurrentPartyMembers.Count > 1)
+                try { await _connection!.InvokeAsync("UpdatePartyStats"); } catch { }
+        }
+
+        /// <summary>Crafts through the active job, away from its NPC (only jobs with AllowJobPageCrafting).</summary>
+        public static async Task<CraftActionResult?> CraftFromJobAsync(string recipeId, int quantity)
+        {
+            if (IsConnected)
+                try { return await WithPush(_connection!.InvokeAsync<CraftActionResult>("CraftFromJob", recipeId, quantity), r => r?.Success == true); } catch { }
+            return null;
+        }
+
+        /// <summary>Upgrades exactly this item (id + upgrade state), not just the first with its id.</summary>
+        public static async Task<UpgradeActionResult?> UpgradeAsync(string npcId, EquipmentItem item)
+        {
+            if (IsConnected)
+                try { return await WithPush(_connection!.InvokeAsync<UpgradeActionResult>("UpgradeInstance", npcId, item.Id, item.UpgradeLevel, item.CraftQuality), r => r?.Success == true); } catch { }
             return null;
         }
 
@@ -768,14 +950,14 @@ namespace Myria.ConsoleApp.Services
         public static async Task<NpcShopBuyResult?> BuyFromNpcShopAsync(string npcId, string itemId, int quantity)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<NpcShopBuyResult>("BuyFromNpcShop", npcId, itemId, quantity); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<NpcShopBuyResult>("BuyFromNpcShop", npcId, itemId, quantity), r => r?.Success == true); } catch { }
             return null;
         }
 
         public static async Task<NpcSellResult?> SellItemToNpcAsync(string itemId, int quantity)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<NpcSellResult>("SellItemToNpc", itemId, quantity); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<NpcSellResult>("SellItemToNpc", itemId, quantity), r => r?.Success == true); } catch { }
             return null;
         }
 
@@ -787,24 +969,34 @@ namespace Myria.ConsoleApp.Services
                 try { await _connection!.InvokeAsync("SyncStatAllocation", strengthAdded, dexterityAdded, enduranceAdded, intelligenceAdded, spiritAdded, unusedPoints); } catch { }
         }
 
-        public static async Task<EquipItemResult?> EquipItemAsync(string itemId)
+        /// <summary>Equips exactly this item (id + upgrade state; the by-id EquipItem picked the first
+        /// piece with that id), into <paramref name="slotKey"/> when given (e.g. one of the six ring
+        /// slots), otherwise its first free slot. The realm pushes CharacterUpdated before answering.</summary>
+        public static async Task<EquipItemResult?> EquipItemAsync(EquipmentItem item, string? slotKey = null)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<EquipItemResult>("EquipItem", itemId); } catch { }
+                try
+                {
+                    return await WithPush(slotKey is null
+                        ? _connection!.InvokeAsync<EquipItemResult>("EquipItemInstance", item.Id, item.UpgradeLevel, item.CraftQuality)
+                        : _connection!.InvokeAsync<EquipItemResult>("EquipItemToSlot", item.Id, item.UpgradeLevel, item.CraftQuality, slotKey),
+                        r => r?.Success == true);
+                }
+                catch { }
             return null;
         }
 
         public static async Task<bool> UnequipItemAsync(string slotType)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<bool>("UnequipItem", slotType); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<bool>("UnequipItem", slotType), r => r); } catch { }
             return false;
         }
 
         public static async Task<bool> UseItemAsync(string itemId)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<bool>("UseItem", itemId); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<bool>("UseItem", itemId), r => r); } catch { }
             return false;
         }
 
@@ -832,7 +1024,7 @@ namespace Myria.ConsoleApp.Services
         public static async Task<bool> SpendSkillPointAsync(string skillId, string upgradeId)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<bool>("SpendSkillPoint", skillId, upgradeId); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<bool>("SpendSkillPoint", skillId, upgradeId), r => r); } catch { }
             return false;
         }
 
@@ -840,14 +1032,14 @@ namespace Myria.ConsoleApp.Services
         public static async Task<Myria.Lib.Core.Models.Dto.CastSkillResult> CastSkillOutOfCombatAsync(string skillId, string? targetName)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<Myria.Lib.Core.Models.Dto.CastSkillResult>("CastSkillOutOfCombat", skillId, targetName); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<Myria.Lib.Core.Models.Dto.CastSkillResult>("CastSkillOutOfCombat", skillId, targetName), r => r?.Success == true); } catch { }
             return new Myria.Lib.Core.Models.Dto.CastSkillResult(false, "Not connected", 0, null);
         }
 
         public static async Task<bool> RespecSkillAsync(string skillId)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<bool>("RespecSkill", skillId); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<bool>("RespecSkill", skillId), r => r); } catch { }
             return false;
         }
 
@@ -899,7 +1091,7 @@ namespace Myria.ConsoleApp.Services
         public static async Task<bool> QuestActionAsync(string questId, bool isReturn)
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<bool>("QuestAction", questId, isReturn); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<bool>("QuestAction", questId, isReturn), r => r); } catch { }
             return false;
         }
 
@@ -920,7 +1112,7 @@ namespace Myria.ConsoleApp.Services
         public static async Task<HealActionResult?> HealAsync()
         {
             if (IsConnected)
-                try { return await _connection!.InvokeAsync<HealActionResult>("Heal"); } catch { }
+                try { return await WithPush(_connection!.InvokeAsync<HealActionResult>("Heal"), r => r?.Success == true); } catch { }
             return null;
         }
 
@@ -1642,7 +1834,8 @@ namespace Myria.ConsoleApp.Services
         public record FriendInfo(int FriendshipId, string Username, bool IsOnline);
         public record FriendRequestInfo(int FriendshipId, string FromUsername);
         public record BlockInfo(int BlockId, string Username);
-        public record TradeItem(string ItemId, string Name, int Quantity);
+        // UpgradeLevel/CraftQuality: which equipment piece is offered (0 / 1 for anything else).
+        public record TradeItem(string ItemId, string Name, int Quantity, int UpgradeLevel = 0, float CraftQuality = 1f);
         public record TradeSnapshot(
             List<TradeItem> MyItems,
             List<TradeItem> TheirItems,
@@ -1650,6 +1843,7 @@ namespace Myria.ConsoleApp.Services
             long TheirGold,
             bool ImReady,
             bool TheyAreReady);
-        public record ShopListing(string ListingId, string ItemId, string Name, int Quantity, long Price);
+        /// <summary>A row of a player shop (the realm's PlayerShopItemDto): Price null = stored, not for sale.</summary>
+        public record ShopStockItem(string ItemId, int Quantity, long? Price, int UpgradeLevel = 0, float CraftQuality = 1f);
     }
 }

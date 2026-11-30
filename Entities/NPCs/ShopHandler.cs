@@ -17,7 +17,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                     Console.WriteLine(Localization.T("console.npc.shop_item_line", i + 1, Localization.T(stock[i].Name), stock[i].BuyPrice));
                 Console.WriteLine(Localization.T("console.npc.shop_footer_hint"));
                 Console.Write("> ");
-                var input = Console.ReadLine()?.Trim().ToLower();
+                var input = ConsoleInput.ReadLine()?.Trim().ToLower();
 
                 if (input == "0") return;
                 if (input == "s") { SellMenu(Character, npc); continue; }
@@ -40,7 +40,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                     Console.WriteLine(Localization.T("console.npc.shop_item_line", i + 1, Localization.T(stock[i].Name), stock[i].BuyPrice));
                 Console.Write(Localization.T("console.npc.buy_prompt"));
 
-                if (!int.TryParse(Console.ReadLine(), out int choice)) { Printer.PrintError(Localization.T("console.common.enter_number")); continue; }
+                if (!int.TryParse(ConsoleInput.ReadLine(), out int choice)) { Printer.PrintError(Localization.T("console.common.enter_number")); continue; }
                 if (choice == 0) return;
                 if (choice < 1 || choice > stock.Count) { Printer.PrintError(Localization.T("console.npc.no_such_item")); continue; }
                 TryBuy(Character, npc, stock[choice - 1], stock[choice - 1].BuyPrice);
@@ -55,15 +55,15 @@ namespace Myria.ConsoleApp.Entities.NPCs
             {
                 Character.Inventory.ListItems();
                 Console.Write(Localization.T("console.npc.sell_prompt"));
-                var itemName = Console.ReadLine()?.Trim();
+                var itemName = ConsoleInput.ReadLine()?.Trim();
                 if (itemName is "back" or "0" or null) return;
 
-                var item = InventoryUtils.ResolveInventoryItem(itemName, Character);
+                var item = ItemPicker.Resolve(itemName, Character);
                 if (item == null) { Printer.PrintError(Localization.T("console.npc.dont_have", itemName)); continue; }
 
                 Console.WriteLine(Localization.T("console.npc.sell_item_line", item.StackSize, Localization.T(item.Name), item.SellValue));
                 Console.Write(Localization.T("console.npc.sell_quantity_prompt"));
-                if (!int.TryParse(Console.ReadLine(), out int amount) || amount <= 0 || amount > item.StackSize)
+                if (!int.TryParse(ConsoleInput.ReadLine(), out int amount) || amount <= 0 || amount > item.StackSize)
                 {
                     Printer.PrintError(Localization.T("console.npc.invalid_quantity"));
                     continue;
@@ -83,11 +83,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                         continue;
                     }
 
-                    if (item.StackSize <= serverResult.Quantity)
-                        Character.Inventory.RemoveItem(item);
-                    else
-                        item.StackSize -= serverResult.Quantity;
-                    Character.Money.TryAdd(serverResult.TotalGain);
+                    // Bag and gold arrive with the CharacterUpdated push before this answer.
                     Console.WriteLine(Localization.T("console.npc.sold", serverResult.Quantity, Localization.T(item.Name), serverResult.TotalGain));
                     continue;
                 }
@@ -114,16 +110,8 @@ namespace Myria.ConsoleApp.Entities.NPCs
                     return;
                 }
 
-                var toAdd = ItemFactory.CreateItem(item.Id, serverResult.Quantity);
-                if (toAdd != null && Character.Inventory.AddItem(toAdd, Character))
-                {
-                    Character.Money.TrySpend(serverResult.TotalCost);
-                    Printer.PrintSuccess(Localization.T("console.npc.added_to_inventory", Localization.T(item.Name)));
-                }
-                else
-                {
-                    Printer.PrintError(Localization.T("console.npc.inventory_full"));
-                }
+                // Bag and gold arrive with the CharacterUpdated push before this answer.
+                Printer.PrintSuccess(Localization.T("console.npc.added_to_inventory", Localization.T(item.Name)));
                 return;
             }
 

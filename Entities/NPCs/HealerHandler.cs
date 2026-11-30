@@ -15,7 +15,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 Console.WriteLine(Localization.T("console.npc.menu_sell"));
                 Console.WriteLine(Localization.T("console.npc.menu_leave"));
                 Console.Write("> ");
-                switch (Console.ReadLine()?.Trim())
+                switch (ConsoleInput.ReadLine()?.Trim())
                 {
                     case "1":
                         if (ConsoleHubClient.IsConnected)

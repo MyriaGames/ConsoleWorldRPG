@@ -36,7 +36,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                     Console.WriteLine(Localization.T("console.adv.menu_bounties"));
                 Console.WriteLine(Localization.T("console.npc.menu_leave"));
                 Console.Write("> ");
-                switch (Console.ReadLine()?.Trim())
+                switch (ConsoleInput.ReadLine()?.Trim())
                 {
                     case "1": ToggleMembership(Character); break;
                     case "2" when Character.AdventurersGuildMember: ShowBounties(Character, npc); break;
@@ -86,7 +86,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
             }
 
             Console.Write(Localization.T("console.quest.accept_prompt"));
-            if (!int.TryParse(Console.ReadLine(), out int choice) || choice < 1 || choice > offers.Count)
+            if (!int.TryParse(ConsoleInput.ReadLine(), out int choice) || choice < 1 || choice > offers.Count)
                 return;
 
             // Sized against what's still open now - someone else may have taken part of it meanwhile.
@@ -107,31 +107,22 @@ namespace Myria.ConsoleApp.Entities.NPCs
 
         /// <summary>
         /// Hands in a finished generated quest. The server decides (right NPC / guild house, items
-        /// in the bag); on success the Console mirrors what it did - items out, rewards in, quest
-        /// gone - since it doesn't apply the server's CharacterUpdated pushes.
+        /// in the bag, room for the rewards); items out and rewards in arrive with the server's
+        /// CharacterUpdated push before its answer, so locally the quest only leaves the list.
         /// </summary>
         public static bool HandIn(Character Character, Quest quest)
         {
+            if (!quest.CanReceiveRewards(Character))
+            {
+                Printer.PrintError(Localization.T("quest.reward.noSpace"));
+                return false;
+            }
             if (!ConsoleHubClient.QuestActionAsync(quest.Id, isReturn: true).GetAwaiter().GetResult())
             {
                 Console.WriteLine(Localization.T("console.dyn.handin_failed"));
                 return false;
             }
 
-            foreach (var (itemId, amount) in quest.RequiredItems)
-            {
-                int remaining = amount;
-                foreach (var stack in Character.Inventory.Items.Where(i => i.Id == itemId).ToList())
-                {
-                    if (remaining <= 0) break;
-                    int take = Math.Min(stack.StackSize, remaining);
-                    stack.StackSize -= take;
-                    remaining -= take;
-                    if (stack.StackSize <= 0) Character.Inventory.RemoveItem(stack);
-                }
-            }
-
-            quest.GrantRewards(Character);
             Character.ActiveQuests.Remove(quest);
             QuestManager.UnregisterDynamic(quest.Id);
             return true;

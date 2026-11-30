@@ -10,6 +10,12 @@ namespace Myria.ConsoleApp
         private CommandRouter _commandRouter;
         public static bool LogOut = false;
 
+        // Set from a hub thread (ForceLogout / connection lost); the command loop checks it before
+        // running the next command and goes back to the login menu. Holds the message to show.
+        private static volatile string? _sessionEndedReason;
+        /// <summary>The online session ended (force logout / connection lost); loops should stop.</summary>
+        public static bool SessionEnded => _sessionEndedReason is not null;
+
         public void Start()
         {
             Myria.Lib.Core.Services.GameService.SessionStarted += _ => DayCycleManager.StartInactivityTimer();
@@ -100,7 +106,28 @@ namespace Myria.ConsoleApp
                 Console.ForegroundColor = ConsoleColor.Magenta;
                 Console.WriteLine($"\n  ** Party: [{string.Join(", ", members)}]  Leader: {leader ?? "(none)"}");
                 Console.ResetColor();
+                _ = ConsoleHubClient.UpdatePartyStatsAsync();   // so the (new) members see our HP/MP
             };
+            ConsoleHubClient.PartyLootMasterChanged += name =>
+            {
+                Console.ForegroundColor = ConsoleColor.Magenta;
+                Console.WriteLine("\n  ** " + Localization.T("console.party.lootmaster_now", name));
+                Console.ResetColor();
+            };
+            // Server-authoritative character state; see ConsoleHubClient.CharacterUpdated.
+            ConsoleHubClient.CharacterUpdated += update =>
+            {
+                if (_player is null) return;
+                _player.ApplyCharacterUpdate(update);
+                // A level reached on the server (group fight, quest XP) unlocks class skills (MinLevel
+                // 25/35/45) - like Wpf after its fights; they used to appear only after a relog.
+                if (update.Progress is not null) SkillFactory.UpdateSkills(_player);
+                // Party members see this character's HP/MP (Wpf's PushPartyStats).
+                if (update.Hp is not null || update.Mp is not null || update.Progress is not null)
+                    _ = ConsoleHubClient.UpdatePartyStatsAsync();
+            };
+            ConsoleHubClient.ForceLoggedOut += () => EndSession(Localization.T("console.session.force_logout"));
+            ConsoleHubClient.ConnectionLost += () => EndSession(Localization.T("console.session.connection_lost"));
             ConsoleHubClient.PartyDisbanded += () =>
             {
                 Console.ForegroundColor = ConsoleColor.DarkGray;
@@ -116,7 +143,7 @@ namespace Myria.ConsoleApp
             ConsoleHubClient.TradeProposed += (proposerName, tradeId) =>
             {
                 Console.ForegroundColor = ConsoleColor.Yellow;
-                Console.WriteLine($"\n  ** {proposerName} wants to trade with you.  Type: trade accept {tradeId}");
+                Console.WriteLine($"\n  ** {proposerName} wants to trade with you.  Type: trade accept {proposerName}  (or trade decline)");
                 Console.ResetColor();
             };
             ConsoleHubClient.TradeStarted   += TradeCommands.OnTradeStarted;
@@ -198,7 +225,8 @@ namespace Myria.ConsoleApp
                 Console.WriteLine($"\n  ** {ownerName}'s shop is now closed.");
                 Console.ResetColor();
             };
-            ConsoleHubClient.ShopListUpdated += ShopCommands.OnShopListUpdated;
+            ConsoleHubClient.MyShopUpdated   += ShopCommands.OnMyShopUpdated;
+            ConsoleHubClient.ShopError       += ShopCommands.OnShopError;
             ConsoleHubClient.ShopSale        += ShopCommands.OnShopSale;
             ConsoleHubClient.ShopBuyResult   += ShopCommands.OnShopBuyResult;
             ConsoleHubClient.GroupCombatStarted  += CombatCommands.OnGroupCombatStarted;
@@ -232,10 +260,18 @@ namespace Myria.ConsoleApp
                     if (_isRunning)
                     {
                         Myria.Lib.Core.Services.GameService.StartSession(_player);
+                        _sessionEndedReason = null;
                         // Awaited (not fire-and-forget) so commands typed right after login never
                         // race the hub connection — IsConnected/CurrentPartyMembers/etc. are
                         // guaranteed accurate by the time the command loop below starts reading input.
-                        TryConnectHubAsync(_player).GetAwaiter().GetResult();
+                        if (!TryConnectHubAsync(_player).GetAwaiter().GetResult())
+                        {
+                            // Logged in online but the realm can't be reached: playing on offline
+                            // with the server's character would lose everything done meanwhile.
+                            DayCycleManager.StopInactivityTimer();
+                            ConsoleHubClient.DisconnectAsync().GetAwaiter().GetResult();
+                            continue;
+                        }
 
                         _commandRouter = new CommandRouter(_player);
                         Console.ForegroundColor = ConsoleColor.Yellow;
@@ -251,6 +287,22 @@ namespace Myria.ConsoleApp
                     {
                         Console.Write("> ");
                         string? input = Console.ReadLine()?.Trim();
+
+                        if (_sessionEndedReason is not null)
+                        {
+                            // No save: the server already holds this character, and a local save of
+                            // the online character would only fork it.
+                            DayCycleManager.StopInactivityTimer();
+                            ConsoleHubClient.DisconnectAsync().GetAwaiter().GetResult();
+                            _sessionEndedReason = null;
+                            break;
+                        }
+
+                        if (input is null)
+                        {
+                            // stdin closed (EOF): leave like 'exit' instead of spinning on null.
+                            input = "exit";
+                        }
                         if (string.IsNullOrEmpty(input)) continue;
 
                         if (input == "exit")
@@ -263,14 +315,17 @@ namespace Myria.ConsoleApp
                             break;
                         }
 
+                        if (!_commandRouter.HandleCommand(input))
+                            Console.WriteLine(Localization.T("ui_unknown_command"));
+
+                        // Checked right after the command (it used to be checked before the next
+                        // one, so 'logout' swallowed whatever was typed next).
                         if (LogOut)
                         {
                             DayCycleManager.StopInactivityTimer();
                             ConsoleHubClient.DisconnectAsync().GetAwaiter().GetResult();
                             break;
                         }
-                        else if (!_commandRouter.HandleCommand(input))
-                            Console.WriteLine(Localization.T("ui_unknown_command"));
                     }
                 }
             }
@@ -301,24 +356,36 @@ namespace Myria.ConsoleApp
             }
         }
 
-        private static async Task TryConnectHubAsync(Character Character)
+        /// <summary>Called from a hub thread when the server ends the session or the connection is
+        /// gone for good: tells the player now, and the command loop leaves on the next Enter.</summary>
+        private static void EndSession(string message)
         {
+            if (_sessionEndedReason is not null) return;
+            _sessionEndedReason = message;
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine("\n  ** " + message);
+            Console.WriteLine("  ** " + Localization.T("console.session.press_enter"));
+            Console.ResetColor();
+        }
+
+        /// <summary>Connects an online session to the realm. False when logged in online but the
+        /// realm couldn't be reached (the caller returns to the login menu); singleplayer is true.</summary>
+        private static async Task<bool> TryConnectHubAsync(Character Character)
+        {
+            // Singleplayer never gets a token (LoginManager.PlaySingleplayer): nothing to connect.
             if (!ConsoleHubClient.HasToken)
-            {
-                // REST login may have been skipped if server was offline during local auth — try once more
-                var (ok, error) = await ConsoleHubClient.LoginAsync(
-                    LoginManager.UserAccount.Username,
-                    LoginManager.UserAccount.Password);
-                if (!ok)
-                {
-                    if (error is not null) Printer.PrintWarning($"Multiplayer connect failed: {error}");
-                    return;
-                }
-            }
+                return true;
 
             await ConsoleHubClient.ConnectAsync();
 
-            if (ConsoleHubClient.IsConnected)
+            if (!ConsoleHubClient.IsConnected)
+            {
+                Printer.PrintError(Localization.T(ConsoleHubClient.LastFailureWasOutdated
+                    ? "console.session.outdated"
+                    : "console.session.connect_failed"));
+                return false;
+            }
+
             {
                 // The realm only accepts actions for a character this connection has loaded
                 // (LoadCharacter checks ownership); without it every session-based hub call -
@@ -339,6 +406,7 @@ namespace Myria.ConsoleApp
                 Console.WriteLine($"  [Online{realmSuffix} — connected to multiplayer server]");
                 Console.ResetColor();
             }
+            return true;
         }
 
         public static Character ShowLoginMenu()
@@ -353,7 +421,7 @@ namespace Myria.ConsoleApp
                 Console.WriteLine("4. " + Localization.T("ui_settings"));
                 Console.Write(Localization.T("ui_select_option"));
 
-                string? input = Console.ReadLine()?.Trim();
+                string? input = ConsoleInput.ReadLine()?.Trim();
                 switch (input)
                 {
                     case "0": return null;
@@ -389,13 +457,13 @@ namespace Myria.ConsoleApp
             Console.WriteLine("2. " + Localization.T("ui_server_address") + " (" + currentAddress + ")");
             Console.WriteLine("0. " + Localization.T("ui_back"));
             Console.Write("> ");
-            var choice = Console.ReadLine();
+            var choice = ConsoleInput.ReadLine();
 
             if (choice == "1")
             {
                 Console.WriteLine(Localization.T("ui_select_language") + "1) En  2) De");
                 Console.Write("> ");
-                var l = Console.ReadLine();
+                var l = ConsoleInput.ReadLine();
                 Settings.Current.LanguageSettings.Local = l switch
                 {
                     "2" => GameLanguage.De,
@@ -412,7 +480,7 @@ namespace Myria.ConsoleApp
                 // realm-selection menu at login. Takes effect on next login, not mid-session.
                 Console.WriteLine(Localization.T("ui_server_address_prompt", currentAddress));
                 Console.Write("> ");
-                var input = Console.ReadLine()?.Trim() ?? "";
+                var input = ConsoleInput.ReadLine()?.Trim() ?? "";
                 if (input.Length > 0)
                 {
                     Settings.Current.ServerAddress = ConsoleHubClient.NormalizeAddress(input);

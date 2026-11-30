@@ -34,7 +34,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 Console.WriteLine(Localization.T("console.quest.numbered_line", i + 1, QuestText.Name(returnable[i])));
 
             Console.Write(Localization.T("console.quest.return_prompt"));
-            if (!int.TryParse(Console.ReadLine(), out int choice) || choice < 1 || choice > returnable.Count)
+            if (!int.TryParse(ConsoleInput.ReadLine(), out int choice) || choice < 1 || choice > returnable.Count)
                 return;
 
             var quest = returnable[choice - 1];
@@ -58,9 +58,30 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 return;
             }
 
-            quest.GrantRewards(Character);
+            // Rewards that don't fit would be lost (the server refuses such a hand-in too).
+            if (!quest.CanReceiveRewards(Character))
+            {
+                Printer.PrintError(Localization.T("quest.reward.noSpace"));
+                return;
+            }
+
             if (ConsoleHubClient.IsConnected)
-                _ = ConsoleHubClient.QuestActionAsync(quest.Id, isReturn: true);
+            {
+                // The server checks the objectives, takes the delivered items and pays out; bag, gold,
+                // XP, jobs and quest counters come with the CharacterUpdated push before its answer.
+                // Locally only the quest lists move (they used to get the rewards a second time, and
+                // kept them even when the server refused).
+                if (!ConsoleHubClient.QuestActionAsync(quest.Id, isReturn: true).GetAwaiter().GetResult())
+                {
+                    Printer.PrintError(Localization.T("console.quest.return_refused"));
+                    return;
+                }
+            }
+            else
+            {
+                QuestManager.ConsumeRequiredItems(Character, quest);   // delivered items leave the bag
+                quest.GrantRewards(Character);
+            }
 
             if (quest.IsRepeatable)
             {
@@ -105,7 +126,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 Console.WriteLine(Localization.T("console.quest.available_line", i + 1, available[i].RequiredLevel, Localization.T(available[i].Name), Localization.T(available[i].Description)));
 
             Console.Write(Localization.T("console.quest.accept_prompt"));
-            if (!int.TryParse(Console.ReadLine(), out int choice) || choice < 1 || choice > available.Count)
+            if (!int.TryParse(ConsoleInput.ReadLine(), out int choice) || choice < 1 || choice > available.Count)
                 return;
 
             var template = available[choice - 1];
@@ -117,14 +138,28 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 return;
             }
 
-            var quest = template.Clone();
-            quest.Status = quest.IsTalkOnly ? QuestStatus.Completed : QuestStatus.InProgress;
-            foreach (var key in quest.RequiredKills.Keys) quest.KillProgress[key] = 0;
-            foreach (var key in quest.RequiredItems.Keys) quest.ItemProgress[key] = 0;
-            quest.GrantAcceptItems(Character);
-            Character.ActiveQuests.Add(quest);
+            Quest quest;
             if (ConsoleHubClient.IsConnected)
-                _ = ConsoleHubClient.QuestActionAsync(quest.Id, isReturn: false);
+            {
+                // Server first: it checks the conditions and hands out the accept items (they come
+                // with the CharacterUpdated push before its answer, so they aren't granted here).
+                if (!ConsoleHubClient.QuestActionAsync(template.Id, isReturn: false).GetAwaiter().GetResult())
+                {
+                    Printer.PrintError(Localization.T("console.quest.accept_refused"));
+                    return;
+                }
+                quest = template.Clone();
+                quest.Status = quest.IsTalkOnly ? QuestStatus.Completed : QuestStatus.InProgress;
+                foreach (var key in quest.RequiredKills.Keys) quest.KillProgress[key] = 0;
+                foreach (var key in quest.RequiredItems.Keys) quest.ItemProgress[key] = 0;
+                Character.ActiveQuests.Add(quest);
+                QuestManager.UpdateItemProgress(Character);   // items already carried count
+            }
+            else
+            {
+                // Also grants the accept items and counts items already carried.
+                quest = QuestManager.StartQuest(Character, template);
+            }
 
             Console.WriteLine(quest.IsTalkOnly
                 ? Localization.T("console.quest.accepted_completed", Localization.T(quest.Name))
@@ -158,7 +193,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                     Console.ForegroundColor = ConsoleColor.DarkGray;
                     Console.Write(Localization.T("console.quest.press_enter"));
                     Console.ResetColor();
-                    Console.ReadLine();
+                    ConsoleInput.ReadLine();
                 }
             }
 
@@ -167,18 +202,20 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 ? Localization.T("console.quest.return_confirm_prompt")
                 : Localization.T("console.quest.accept_confirm_prompt");
             Console.Write(prompt);
-            return (Console.ReadLine()?.Trim().ToLower() ?? "") == "y";
+            return (ConsoleInput.ReadLine()?.Trim().ToLower() ?? "") == "y";
         }
 
         private static string ResolveSpeakerConsole(string speaker, Character Character, Npc npc)
         {
-            if (speaker == "Character") return Character.Name;
-            if (speaker == "npc")    return npc.Type.ToString();
+            // Same as Wpf's QuestDialogPanelViewModel.ResolveSpeaker: the data says "player", and NPCs
+            // speak with their localized name (the Console printed "player:" and the NPC's type).
+            if (speaker == "player") return Character.Name;
+            if (speaker == "npc")    return npc.ToString();
             if (speaker.StartsWith("npc:"))
             {
                 string id = speaker[4..];
                 return NpcService.TryGet(id, out var other) && other != null
-                    ? other.Type.ToString()
+                    ? other.ToString()
                     : id;
             }
             return speaker;

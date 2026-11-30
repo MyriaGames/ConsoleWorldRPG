@@ -88,7 +88,7 @@
                 if (phase is "Casting" or "Recovery")
                 {
                     Console.WriteLine($"\n[{phase}...] Press Enter to continue.");
-                    Console.ReadLine();
+                    ConsoleInput.ReadLine();
                     var adv = ConsoleHubClient.CharacterAttackAsync().GetAwaiter().GetResult();
                     if (adv is null) break;
                     FlushOnlineLog(adv.LogEntries);
@@ -110,7 +110,7 @@
                 Console.WriteLine("What will you do? (attack / cast <skill> / use <item> / list)");
                 Console.Write("> ");
 
-                var input = Console.ReadLine()?.Trim().ToLower() ?? "";
+                var input = ConsoleInput.ReadLine()?.Trim().ToLower() ?? "";
                 CombatTurnResult? result = null;
 
                 if (input == "attack")
@@ -132,7 +132,7 @@
                 }
                 else if (input.StartsWith("use "))
                 {
-                    var item = InventoryUtils.ResolveInventoryItem(input[4..].Trim(), Character);
+                    var item = ItemPicker.Resolve(input[4..].Trim(), Character);
                     if (item is not ConsumableItem)
                     {
                         Console.WriteLine(item != null
@@ -140,9 +140,8 @@
                             : "You don't have that item in your inventory!");
                         continue;
                     }
+                    // The used item leaves the bag through the server's CharacterUpdated push.
                     result = ConsoleHubClient.CharacterUseItemAsync(item.Id).GetAwaiter().GetResult();
-                    if (result is { Success: true })
-                        Commands.CombatCommands.MirrorItemUse(Character, item, result.LogEntries);
                 }
                 else if (input == "list")
                 {
@@ -155,6 +154,12 @@
                     continue;
                 }
 
+                if (result is null && (!ConsoleHubClient.IsConnected || Game.SessionEnded))
+                {
+                    // The server is gone: it used to keep asking for the next action forever.
+                    Printer.PrintError(Localization.T("console.combat.server_gone"));
+                    return;
+                }
                 if (result is null || !result.Success)
                 {
                     Console.WriteLine("❌ Action failed.");
@@ -184,7 +189,12 @@
             Console.WriteLine($"\n✅ You defeated the {monsterName}!");
             if (result.XpGained > 0)
             {
-                Character.GainXp(result.XpGained);
+                // The server's progression, not a local GainXp replay (that drifted whenever a rookie
+                // bonus or level-gap scaling differed - Wpf's SyncCharacterProgressAsync does the same).
+                var progress = ConsoleHubClient.GetCharacterProgressAsync().GetAwaiter().GetResult();
+                if (progress is not null) Character.ApplySyncedProgress(progress);
+                else Character.GainXp(result.XpGained);
+                SkillFactory.UpdateSkills(Character);   // skills unlocked by a new level
                 Console.WriteLine($"⭐ +{result.XpGained} XP");
             }
             PrintSyncedQuestCompletions(Character);
@@ -246,7 +256,7 @@
                     case CombatPhase.Casting:
                         Console.WriteLine($"\nCasting... ({encounter.TurnsUntilActionExecutes} turn(s) remaining)");
                         Console.WriteLine("[Press Enter to continue]");
-                        Console.ReadLine();
+                        ConsoleInput.ReadLine();
                         encounter.Tick();
                         FlushLog(encounter, ref logIndex);
                         break;
@@ -254,7 +264,7 @@
                     case CombatPhase.Recovery:
                         Console.WriteLine($"\nRecovering... ({encounter.RecoveryTurnsRemaining} turn(s) remaining)");
                         Console.WriteLine("[Press Enter to continue]");
-                        Console.ReadLine();
+                        ConsoleInput.ReadLine();
                         encounter.Tick();
                         FlushLog(encounter, ref logIndex);
                         break;
@@ -286,7 +296,7 @@
             Monster monster,
             ref int logIndex)
         {
-            var input = Console.ReadLine()?.Trim().ToLower() ?? "";
+            var input = ConsoleInput.ReadLine()?.Trim().ToLower() ?? "";
 
             if (input == "attack")
             {
@@ -346,7 +356,7 @@
             string itemName,
             ref int logIndex)
         {
-            var item = InventoryUtils.ResolveInventoryItem(itemName, Character);
+            var item = ItemPicker.Resolve(itemName, Character);
 
             if (item is ConsumableItem consumable)
             {

@@ -37,7 +37,7 @@ namespace Myria.ConsoleApp.Entities.NPCs
                 }
                 Console.WriteLine(Localization.T("console.npc.menu_leave"));
                 Console.Write("> ");
-                string input = Console.ReadLine()?.Trim() ?? "";
+                string input = ConsoleInput.ReadLine()?.Trim() ?? "";
                 if (input == "0") return;
                 if (input != "1") { Printer.PrintError(Localization.T("ui_invalid_option")); continue; }
 

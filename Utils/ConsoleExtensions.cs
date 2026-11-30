@@ -78,12 +78,18 @@ namespace Myria.ConsoleApp.Utils
             }
 
             Console.WriteLine($"Inventory ({inventory.Items.Count}/{inventory.Capacity}):");
-            foreach (var item in inventory.Items)
+            // Numbered, with the id: commands take either (see ItemPicker) - the display name alone
+            // gave no way to type the item, and same-id pieces only differ by their +level.
+            for (int i = 0; i < inventory.Items.Count; i++)
             {
-                Console.Write($"  ");
+                var item = inventory.Items[i];
+                Console.Write($"  {i + 1,2}. ");
                 Printer.PrintColoredItemName(item);
                 if (item.StackSize > 1)
                     Console.Write($" x{item.StackSize}");
+                Console.ForegroundColor = ConsoleColor.DarkGray;
+                Console.Write($"  [{item.Id}{(item is EquipmentItem { UpgradeLevel: > 0 } eq ? "+" + eq.UpgradeLevel : "")}]");
+                Console.ResetColor();
                 Console.WriteLine();
             }
         }

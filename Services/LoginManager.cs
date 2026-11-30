@@ -37,7 +37,7 @@ namespace Myria.ConsoleApp.Services
         public static void Register()
         {
             Console.Write(Localization.T("ui_register_username"));
-            string username = Console.ReadLine()?.Trim() ?? "";
+            string username = ConsoleInput.ReadLine()?.Trim() ?? "";
             if (username.Length < 3 || username.Length > 50)
             {
                 Printer.PrintError(Localization.T("console.login.username_length"));
@@ -58,7 +58,7 @@ namespace Myria.ConsoleApp.Services
             else
                 Printer.PrintError(error ?? Localization.T("ui_register_user_exists"));
             Console.Write(Localization.T("console.login.press_enter"));
-            Console.ReadLine();
+            ConsoleInput.ReadLine();
         }
 
         public static Character Login()
@@ -66,7 +66,9 @@ namespace Myria.ConsoleApp.Services
             while (true)
             {
                 Console.Write(Localization.T("ui_login_username") + ": ");
-                string username = Console.ReadLine()?.Trim() ?? "";
+                string username = ConsoleInput.ReadLine()?.Trim() ?? "";
+                // An empty name goes back to the menu (a failed login used to ask again forever).
+                if (username.Length == 0) return null!;
 
                 Console.Write(Localization.T("ui_login_password") + ": ");
                 string password = ReadPassword();
@@ -120,7 +122,7 @@ namespace Myria.ConsoleApp.Services
                 Console.WriteLine("0. " + Localization.T("ui_back"));
                 Console.Write(Localization.T("ui_select_option"));
 
-                string input = Console.ReadLine()?.Trim() ?? "";
+                string input = ConsoleInput.ReadLine()?.Trim() ?? "";
                 if (input == "0") return false;
                 if (input.Equals("r", StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -142,12 +144,12 @@ namespace Myria.ConsoleApp.Services
             }
         }
 
-        // Console.ReadLine() returns null on EOF (piped/redirected stdin closing, or a real
-        // terminal EOF) rather than throwing — call sites that used `Console.ReadLine()!.Trim()`
+        // ConsoleInput.ReadLine() returns null on EOF (piped/redirected stdin closing, or a real
+        // terminal EOF) rather than throwing — call sites that used `ConsoleInput.ReadLine()!.Trim()`
         // would crash with an unhandled NullReferenceException in that case. Exit cleanly instead.
         private static string ReadLineOrExit()
         {
-            string? line = Console.ReadLine();
+            string? line = ConsoleInput.ReadLine();
             if (line != null) return line;
 
             Console.WriteLine(Localization.T("app.goodbye"));
@@ -160,7 +162,7 @@ namespace Myria.ConsoleApp.Services
         private static string ReadPassword()
         {
             if (Console.IsInputRedirected)
-                return Console.ReadLine()?.Trim() ?? "";
+                return ConsoleInput.ReadLine()?.Trim() ?? "";
 
             var sb = new System.Text.StringBuilder();
             ConsoleKeyInfo key;
@@ -274,7 +276,7 @@ namespace Myria.ConsoleApp.Services
             while (true)
             {
                 Console.Write(Localization.T("ui_creation_select_race", raceList.Count));
-                string raceInput = Console.ReadLine()?.Trim() ?? "";
+                string raceInput = ConsoleInput.ReadLine()?.Trim() ?? "";
                 if (int.TryParse(raceInput, out int raceIdx) && raceIdx >= 1 && raceIdx <= raceList.Count)
                 {
                     selectedRace = raceList[raceIdx - 1];
@@ -319,7 +321,7 @@ namespace Myria.ConsoleApp.Services
             }
 
             Console.Write("> ");
-            string classInput = Console.ReadLine()?.Trim().ToLower() ?? "";
+            string classInput = ConsoleInput.ReadLine()?.Trim().ToLower() ?? "";
             // Match typed class name (case-insensitive) against known class IDs.
             var chosen = allowedClasses
                 .FirstOrDefault(c => c.Equals(classInput, StringComparison.OrdinalIgnoreCase))
