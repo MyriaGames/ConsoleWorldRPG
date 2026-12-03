@@ -132,7 +132,6 @@ namespace Myria.ConsoleApp.Utils
             HelpLine("skills",                            "console.help.desc.skills");
             HelpLine("skill <n>",                         "console.help.desc.skill");
             HelpLine("buffs",                             "console.help.desc.buffs");
-            HelpLine("slots",                             "console.help.desc.slots");
             HelpLine("inventory",                         "console.help.desc.inventory");
             HelpLine("quests / quest <n>",                "console.help.desc.quests");
             HelpLine("quests available",                  "console.help.desc.quests_available");

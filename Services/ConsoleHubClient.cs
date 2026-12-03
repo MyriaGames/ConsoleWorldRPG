@@ -1015,27 +1015,6 @@ namespace Myria.ConsoleApp.Services
             return false;
         }
 
-        public static async Task<bool> SlotSkillAsync(string source, string skillId)
-        {
-            if (IsConnected)
-                try { return await _connection!.InvokeAsync<bool>("SlotSkill", source, skillId); } catch { }
-            return false;
-        }
-
-        public static async Task<bool> UnslotSkillAsync(string source, string skillId)
-        {
-            if (IsConnected)
-                try { return await _connection!.InvokeAsync<bool>("UnslotSkill", source, skillId); } catch { }
-            return false;
-        }
-
-        public static async Task<bool> ReorderSkillSlotAsync(int fromIndex, int toIndex)
-        {
-            if (IsConnected)
-                try { return await _connection!.InvokeAsync<bool>("ReorderSkillSlot", fromIndex, toIndex); } catch { }
-            return false;
-        }
-
         public static async Task<bool> SpendSkillPointAsync(string skillId, string upgradeId)
         {
             if (IsConnected)
@@ -1350,13 +1329,6 @@ namespace Myria.ConsoleApp.Services
                         LastSkillUsedDay = j.LastSkillUsedDay
                     }).ToList(),
 
-                    SkillSlots = Character.SkillSlots.Select((slot, idx) => new SkillSlotDto
-                    {
-                        SlotIndex = idx,
-                        Source    = (int)slot.Source,
-                        SkillId   = slot.SkillId
-                    }).ToList(),
-
                     SkillProgress = Character.SkillProgress.Select(sp => new SkillProgressDto
                     {
                         SkillId             = sp.SkillId,
@@ -1534,15 +1506,6 @@ namespace Myria.ConsoleApp.Services
                         LastSkillUsedDay = j.LastSkillUsedDay
                     });
 
-                // ── Skill Slots ───────────────────────────────────────────────────
-                Character.SkillSlots.Clear();
-                foreach (var slot in dto.SkillSlots.OrderBy(s => s.SlotIndex))
-                    Character.SkillSlots.Add(new SkillSlot
-                    {
-                        Source  = (SlottedSkillSource)slot.Source,
-                        SkillId = slot.SkillId
-                    });
-
                 // ── Skill Progress ───────────────────────────────────────────────────
                 Character.SkillProgress.Clear();
                 foreach (var sp in dto.SkillProgress)
@@ -1591,8 +1554,6 @@ namespace Myria.ConsoleApp.Services
                 Character.ValidateQuestStatuses();
                 SkillFactory.UpdateSkills(Character);
                 BaseRuneService.ResolveRunes(Character);
-                SkillSlotService.ResolveSlots(Character);
-                SkillSlotService.MigrateIfEmpty(Character);
                 Myria.Lib.Core.Services.Manager.RaceMigration.Apply(Character); // v0.3: retired races -> lore races
                 Character.Inventory.SplitOverfullStacks(); // repairs equipment merged by the old stack-to-50 bug
                 foreach (var sp in Character.SkillProgress.ToList())
@@ -1757,7 +1718,6 @@ namespace Myria.ConsoleApp.Services
             public List<string>             CompletedQuestIds   { get; set; } = new();
             public List<RepeatableQuestDto> RepeatableQuests    { get; set; } = new();
             public List<JobDto>             Jobs                { get; set; } = new();
-            public List<SkillSlotDto>       SkillSlots          { get; set; } = new();
             public List<SkillProgressDto>   SkillProgress       { get; set; } = new();
             public List<KnownRuneDto>       KnownRunes          { get; set; } = new();
             public List<RuneDictEntryDto>   RuneDictionary      { get; set; } = new();
@@ -1802,13 +1762,6 @@ namespace Myria.ConsoleApp.Services
             public long   FameXp           { get; set; }
             public int    LastFameTickDay  { get; set; }
             public int    LastSkillUsedDay { get; set; }
-        }
-
-        private class SkillSlotDto
-        {
-            public int    SlotIndex { get; set; }
-            public int    Source    { get; set; }
-            public string SkillId   { get; set; } = "";
         }
 
         private class SkillProgressDto
