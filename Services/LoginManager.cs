@@ -238,14 +238,48 @@ namespace Myria.ConsoleApp.Services
                     if (ConsoleHubClient.HasToken)
                     {
                         var serverCharacter = ConsoleHubClient.LoadCharacterAsync(selectedName).GetAwaiter().GetResult();
-                        if (serverCharacter != null) return serverCharacter;
+                        if (serverCharacter != null) return ChooseNewClassIfRemoved(serverCharacter, user);
                         Printer.PrintError(Localization.T("console.login.server_load_failed"));
                         continue;
                     }
-                    return CharacterService.LoadCharacter(selectedName, user);
+                    var local = CharacterService.LoadCharacter(selectedName, user);
+                    return local is null ? local! : ChooseNewClassIfRemoved(local, user);
                 }
             }
         }
+
+        /// <summary>
+        /// v0.3 class rework: a character whose class was removed (Elemental, Arcane, Runic Mage) picks a new
+        /// one before playing - free, no cooldown, its class XP moves over (ClassMigration). Saved right away.
+        /// </summary>
+        private static Character ChooseNewClassIfRemoved(Character character, UserAccount user)
+        {
+            if (!Myria.Lib.Core.Services.Manager.ClassMigration.NeedsNewClass(character)) return character;
+            var allowed = ClassManager.GetAllowedClasses(character.Race).ToList();
+            Console.WriteLine();
+            Console.WriteLine(Localization.T("console.login.class_removed", Localization.T($"class.{character.Class}")));
+            foreach (var cls in allowed)
+                Console.WriteLine($"{cls,-14} {Localization.T($"class.{cls}.desc")}");
+            while (true)
+            {
+                Console.Write(Localization.T("console.login.class_removed_choose") + " ");
+                string input = ReadLineOrExit().Trim();
+                var chosen = MatchClass(allowed, input);
+                if (chosen is null || !Myria.Lib.Core.Services.Manager.ClassMigration.TryChooseNewClass(character, chosen)) continue;
+                Console.WriteLine(Localization.T("console.login.class_removed_set", Localization.T($"class.{chosen}")));
+                if (ConsoleHubClient.HasToken)
+                    ConsoleHubClient.SaveCharacterAsync(character).GetAwaiter().GetResult();
+                else
+                    CharacterService.SaveCharacter(user, character);
+                return character;
+            }
+        }
+
+        /// <summary>The class id the player typed: exact (any case), or without "Mage" ("fire" = FireMage).</summary>
+        private static string? MatchClass(IEnumerable<string> classes, string input) =>
+            classes.FirstOrDefault(c => c.Equals(input, StringComparison.OrdinalIgnoreCase))
+            ?? classes.FirstOrDefault(c => c.Replace("Mage", "", StringComparison.OrdinalIgnoreCase)
+                .Equals(input.Replace("mage", "", StringComparison.OrdinalIgnoreCase).Trim(), StringComparison.OrdinalIgnoreCase));
 
         private static Character CreateNewCharacter(string name)
         {
@@ -299,15 +333,13 @@ namespace Myria.ConsoleApp.Services
             Console.WriteLine();
 
             // ── Class selection ───────────────────────────────────────────────
-            // RunicMage stays out of this build (rune magic isn't in v0.3's scope) - every race could
-            // take it by the rules, so it isn't a race restriction.
             var allowedClasses = ClassProfile.All.Keys
-                .Where(c => ClassManager.IsClassAllowed(selectedRace, c) && c != CharacterClass.RunicMage)
+                .Where(c => ClassManager.IsClassAllowed(selectedRace, c))
                 .ToList();
 
             Console.WriteLine(Localization.T("ui_creation_choose_class"));
             Console.WriteLine(Localization.T("ui_creation_classes"));
-            foreach (var klasse in ClassProfile.All.Keys.Where(c => c != CharacterClass.RunicMage))
+            foreach (var klasse in ClassProfile.All.Keys)
             {
                 string? reason = ClassManager.GetRestrictionReason(selectedRace, klasse);
                 if (reason is null)
@@ -323,11 +355,7 @@ namespace Myria.ConsoleApp.Services
             Console.Write("> ");
             string classInput = ConsoleInput.ReadLine()?.Trim().ToLower() ?? "";
             // Match typed class name (case-insensitive) against known class IDs.
-            var chosen = allowedClasses
-                .FirstOrDefault(c => c.Equals(classInput, StringComparison.OrdinalIgnoreCase))
-                ?? allowedClasses.FirstOrDefault(c =>
-                    c.Replace("mage", "").Equals(classInput.Replace("mage", ""), StringComparison.OrdinalIgnoreCase))
-                ?? CharacterClass.Fighter;
+            var chosen = MatchClass(allowedClasses, classInput) ?? CharacterClass.Fighter;
             Character.Class = allowedClasses.Contains(chosen) ? chosen : allowedClasses[0];
 
             Console.WriteLine(Localization.T("ui_creation_class_set") + Character.Class);

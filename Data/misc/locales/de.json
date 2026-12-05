@@ -596,6 +596,12 @@
   "console.login.numbered_line": "{0}. {1}",
   "console.login.server_save_failed": "Speichern auf dem Server fehlgeschlagen. Charakter nicht erstellt — versuche es erneut.",
   "console.login.server_load_failed": "Laden vom Server fehlgeschlagen — versuche es erneut.",
+
+  "console.login.class_removed": "Deine Klasse {0} gibt es in dieser Version nicht mehr. Wähle eine neue Klasse, um weiterzuspielen - die gesamte Klassenerfahrung geht auf die neue Klasse über.",
+
+  "console.login.class_removed_choose": "Gib einen Klassennamen ein:",
+
+  "console.login.class_removed_set": "Du bist jetzt {0}.",
   "ui_creation_name_set": "Charaktername gesetzt auf ",
   "ui_creation_choose_class": "Wähle eine Charakterklasse",
   "ui_creation_classes": "Klassen:",
